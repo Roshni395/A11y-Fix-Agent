@@ -11,6 +11,7 @@ reopens a scanned page, writes fixes with Gemini or Groq, and checks each one wi
 
 Choose a provider in `.env` and set its key. Both have free tiers.
 
+| `FRONTEND_ORIGINS` | `["http://localhost:5173", "http://127.0.0.1:5173"]` | JSON list of origins allowed by CORS |
 | `LLM_PROVIDER` | Key | Default model |
 |----------------|-----|---------------|
 | `gemini` (default) | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` |
@@ -104,6 +105,25 @@ through `classify` first.
   Google may use them to improve its products, so only fix public pages.
 - Token counts for every model call are written to the server console.
 
+## Review
+
+The agent's `status` is never changed by a person. Their decision is kept apart, in
+`review_decision` (`pending`, `approved`, `edited` or `rejected`), with `edited_text` and
+`reviewed_at`, so agreement with the agent can be measured later.
+
+| Endpoint | |
+|----------|--|
+| `POST /fixes/{id}/approve` | Accepts the proposal. A fix that is not `verified` is first re-checked with axe on the live page |
+| `POST /fixes/{id}/edit` with `{"text": "..."}` | Uses the person's text instead, after re-checking it with axe. Empty text marks an image decorative |
+| `POST /fixes/{id}/reject` | Records the rejection. A fix already applied during the run is only marked |
+| `GET /fixes/{id}/screenshot` | The element's screenshot, when there is one |
+| `GET /scan/{id}/job` | The latest fix job for a scan |
+
+A failed re-check returns `422` with `verification_failed` and changes nothing. While a
+job is running for the scan these endpoints return `409` with `job_running`. Running the
+fix job again replaces the fixes, and their decisions with them. `FRONTEND_ORIGINS` lists
+the only origins allowed by CORS (default: the Vite dev server on port 5173).
+
 ## Setup (Windows PowerShell, Python 3.11+)
 
 Run all commands from the project root. `requirements.txt` holds what the server needs;
@@ -176,7 +196,8 @@ Invoke-RestMethod "http://127.0.0.1:8000/scan/$($scan.scan_id)" | ConvertTo-Json
 - The page HTML is stored in the `page_html` database column and is not returned by the API.
   It does not include the contents of iframes.
 
-A database created before these fields existed has no columns for them. Delete `a11y.db`
+A database created before these fields existed has no columns for them (this also
+applies to the review fields and `screenshot_path` on fixes). Delete `a11y.db`
 and it is recreated on the next request.
 
 In `selector`, ` >>> ` marks a step into an iframe or shadow root.

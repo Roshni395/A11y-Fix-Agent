@@ -2,8 +2,8 @@ from pathlib import Path
 from uuid import uuid4
 
 
-def save_screenshot(png: bytes, data_dir: str) -> str:
-    path = Path(data_dir) / "snapshots" / f"{uuid4().hex}.png"
+def save_screenshot(image: bytes, data_dir: str, suffix: str = ".png") -> str:
+    path = Path(data_dir) / "snapshots" / f"{uuid4().hex}{suffix}"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(png)
+    path.write_bytes(image)
     return path.as_posix()

@@ -52,6 +52,43 @@ class Fix(SQLModel, table=True):
     # Whether the draft, and the image role, came from the cache.
     cached: bool = False
     classification_cached: bool = False
+    screenshot_path: str | None = None
+    # What a person decided, kept apart from the agent's outcome in status.
+    review_decision: str = "pending"
+    edited_text: str | None = None
+    reviewed_at: datetime | None = None
+
+
+class FixResponse(BaseModel):
+    id: int
+    scan_id: int
+    rule_id: str
+    selector: str
+    role: str | None
+    original_html: str
+    proposed_attributes: dict | None
+    confidence: float | None
+    reasoning: str
+    status: str
+    reason: str
+    attempts: int
+    tokens: int
+    cached: bool
+    classification_cached: bool
+    screenshot_url: str | None
+    review_decision: str
+    edited_text: str | None
+    reviewed_at: datetime | None
+
+    @field_validator("reviewed_at")
+    @classmethod
+    def as_utc(cls, value: datetime | None) -> datetime | None:
+        return value and value.replace(tzinfo=timezone.utc)
+
+    @classmethod
+    def from_fix(cls, fix: Fix) -> "FixResponse":
+        url = f"/fixes/{fix.id}/screenshot" if fix.screenshot_path else None
+        return cls(screenshot_url=url, **fix.model_dump(exclude={"screenshot_path"}))
 
 
 class FixCache(SQLModel, table=True):
@@ -69,6 +106,7 @@ class JobStatus(StrEnum):
 class Job(SQLModel, table=True):
     id: str = Field(primary_key=True)
     scan_id: int = Field(index=True, foreign_key="scan.id")
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     status: str = JobStatus.QUEUED
     done: int = 0
     total: int
@@ -129,6 +167,10 @@ class ClassificationCache(SQLModel, table=True):
     key: str = Field(primary_key=True)
     role: str
     visible_text: str
+
+
+class EditRequest(BaseModel):
+    text: str
 
 
 class ScanRequest(BaseModel):

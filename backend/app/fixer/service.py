@@ -16,11 +16,14 @@ from app.fixer.dom import PLACE, apply_fix, check_element, find_element, identit
 from app.fixer.graph import Tools, build_graph
 from app.fixer.rules import ALLOWED_ATTRIBUTES, IMAGE_RULES
 from app.fixer.schemas import Status
-from app.llm.base import LLMProvider, LLMUnavailableError
+from app.llm.base import LLMProvider, LLMUnavailableError, image_type
 from app.models import Fix, FixSummary, Scan, Violation, ViolationCount
 from app.scanner.browser import run_axe
 from app.scanner.results import to_violations
 from app.scanner.session import open_page
+from app.snapshots import save_screenshot
+
+IMAGE_SUFFIXES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +75,7 @@ def fix_scan(
                 fix.status, fix.reason = Status.NOT_SUPPORTED, ""
             elif element:
                 try:
-                    _fix_element(fix, element, tools)
+                    _fix_element(fix, element, tools, settings)
                 except LLMUnavailableError as error:
                     fix.status, fix.reason = Status.NOT_ATTEMPTED, str(error)
                     if not isinstance(tools.provider, _Unavailable):
@@ -153,12 +156,18 @@ def _locate(page, nodes, live: list[Violation]) -> list[tuple]:
     return targets
 
 
-def _fix_element(fix: Fix, element: ElementHandle, tools: Tools) -> None:
+def _fix_element(
+    fix: Fix, element: ElementHandle, tools: Tools, settings: Settings
+) -> None:
     if not check_element(element, fix.rule_id):
         fix.status, fix.reason = Status.VERIFIED, "Resolved by an earlier fix."
         return
     state = build_graph(tools).invoke({"rule_id": fix.rule_id, "element": element})
     draft = state.get("draft")
+    if (image := state["context"].image) and (kind := image_type(image)):
+        fix.screenshot_path = save_screenshot(
+            image, settings.data_dir, IMAGE_SUFFIXES[kind]
+        )
     fix.status = state["status"]
     fix.reason = state.get("reason", "")
     fix.attempts = state.get("attempts", 0)

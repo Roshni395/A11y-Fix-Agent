@@ -38,6 +38,21 @@ class LLMNotConfigured(ScanError):
     code = "llm_not_configured"
 
 
+class ReviewError(ScanError):
+    status_code = 422
+    code = "cannot_review"
+
+
+class VerificationFailed(ScanError):
+    status_code = 422
+    code = "verification_failed"
+
+
+class JobRunning(ScanError):
+    status_code = 409
+    code = "job_running"
+
+
 class PageHTTPError(ScanError):
     status_code = 502
     code = "http_error"

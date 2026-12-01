@@ -20,6 +20,13 @@ class Status(StrEnum):
     NOT_ATTEMPTED = "not_attempted"
 
 
+class ReviewDecision(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    EDITED = "edited"
+    REJECTED = "rejected"
+
+
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

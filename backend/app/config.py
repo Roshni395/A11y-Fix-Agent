@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     groq_api_key: SecretStr | None = None
     groq_model: str = "qwen/qwen3.8-27b"
+    frontend_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     llm_provider: Literal["gemini", "groq"] = "gemini"
 
 

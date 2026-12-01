@@ -49,6 +49,9 @@ class JobRunner:
                 self._thread.start()
         return job
 
+    def scan_is_active(self, database_url: str, scan_id: int) -> bool:
+        return (database_url, scan_id) in self._active.values()
+
     def is_active(self, job_id: str) -> bool:
         return job_id in self._active
 

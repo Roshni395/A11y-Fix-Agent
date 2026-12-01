@@ -1,22 +1,40 @@
 import logging
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from sqlmodel import Session, select
 from starlette.exceptions import HTTPException
 
 from app.config import Settings, get_settings
 from app.db import get_session
-from app.errors import ScanError
+from app import review
+from app.errors import JobRunning, ScanError
 from app.jobs import current_state, runner
 from app.llm.base import LLMProvider
 from app.llm.provider import get_provider
-from app.models import Fix, Job, JobResponse, Scan, ScanRequest, ScanResponse
+from app.models import (
+    EditRequest,
+    Fix,
+    FixResponse,
+    Job,
+    JobResponse,
+    Scan,
+    ScanRequest,
+    ScanResponse,
+)
 from app.scanner import scan_page
 from app.snapshots import save_screenshot
 
 app = FastAPI(title="A11y Fix Agent")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().frontend_origins,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
 
 # Shows token usage and fix progress in the server console.
 app_logger = logging.getLogger("app")
@@ -105,10 +123,84 @@ def read_job(job_id: str, session: Session = Depends(get_session)) -> JobRespons
     return JobResponse.from_job(current_state(session, job))
 
 
-@app.get("/scan/{scan_id}/fixes")
-def read_fixes(scan_id: int, session: Session = Depends(get_session)) -> list[Fix]:
+@app.get("/scan/{scan_id}/job")
+def read_latest_job(
+    scan_id: int, session: Session = Depends(get_session)
+) -> JobResponse:
     find_scan(session, scan_id)
-    return session.exec(select(Fix).where(Fix.scan_id == scan_id).order_by(Fix.id)).all()
+    query = select(Job).where(Job.scan_id == scan_id).order_by(Job.created_at.desc())
+    job = session.exec(query).first()
+    if job is None:
+        raise HTTPException(404, f"No job for scan {scan_id}.")
+    return JobResponse.from_job(current_state(session, job))
+
+
+@app.get("/scan/{scan_id}/fixes")
+def read_fixes(
+    scan_id: int, session: Session = Depends(get_session)
+) -> list[FixResponse]:
+    find_scan(session, scan_id)
+    fixes = session.exec(select(Fix).where(Fix.scan_id == scan_id).order_by(Fix.id))
+    return [FixResponse.from_fix(fix) for fix in fixes]
+
+
+@app.get("/fixes/{fix_id}/screenshot")
+def read_fix_screenshot(
+    fix_id: int, session: Session = Depends(get_session)
+) -> FileResponse:
+    fix = find_fix(session, fix_id)
+    if not fix.screenshot_path or not Path(fix.screenshot_path).is_file():
+        raise HTTPException(404, f"Fix {fix_id} has no screenshot.")
+    return FileResponse(fix.screenshot_path)
+
+
+# Plain "def" so the browser calls run in a worker thread.
+@app.post("/fixes/{fix_id}/approve")
+def approve_fix(
+    fix_id: int,
+    settings: Settings = Depends(get_settings),
+    session: Session = Depends(get_session),
+) -> FixResponse:
+    fix, scan = find_reviewable(session, fix_id, settings)
+    return FixResponse.from_fix(review.approve(session, fix, scan, settings))
+
+
+@app.post("/fixes/{fix_id}/edit")
+def edit_fix(
+    fix_id: int,
+    request: EditRequest,
+    settings: Settings = Depends(get_settings),
+    session: Session = Depends(get_session),
+) -> FixResponse:
+    fix, scan = find_reviewable(session, fix_id, settings)
+    return FixResponse.from_fix(review.edit(session, fix, scan, settings, request.text))
+
+
+@app.post("/fixes/{fix_id}/reject")
+def reject_fix(
+    fix_id: int,
+    settings: Settings = Depends(get_settings),
+    session: Session = Depends(get_session),
+) -> FixResponse:
+    fix, _ = find_reviewable(session, fix_id, settings)
+    return FixResponse.from_fix(review.reject(session, fix))
+
+
+def find_fix(session: Session, fix_id: int) -> Fix:
+    fix = session.get(Fix, fix_id)
+    if fix is None:
+        raise HTTPException(404, f"No fix with id {fix_id}.")
+    return fix
+
+
+def find_reviewable(
+    session: Session, fix_id: int, settings: Settings
+) -> tuple[Fix, Scan]:
+    """A fix whose scan is not being rewritten by a running job."""
+    fix = find_fix(session, fix_id)
+    if runner.scan_is_active(settings.database_url, fix.scan_id):
+        raise JobRunning("A fix job is running for this scan. Review when it finishes.")
+    return fix, session.get(Scan, fix.scan_id)
 
 
 def find_scan(session: Session, scan_id: int) -> Scan:
