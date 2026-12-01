@@ -28,6 +28,11 @@ class PageUnreachable(ScanError):
     code = "unreachable"
 
 
+class TLSError(ScanError):
+    status_code = 502
+    code = "tls_error"
+
+
 class PageHTTPError(ScanError):
     status_code = 502
     code = "http_error"

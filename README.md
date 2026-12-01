@@ -93,10 +93,11 @@ Errors have the form `{"error": {"code": "...", "message": "..."}}`:
 | 422 | `invalid_url` | Not a usable `http` or `https` URL |
 | 422 | `blocked_address` | The URL leads to a local or private address |
 | 404 | `not_found` | No such scan |
-| 502 | `page_blocked` | The site appears to block automated browsers |
+| 502 | `page_blocked` | The site refused the browser or returned a bot-check page |
+| 502 | `tls_error` | The site's certificate could not be verified. It is never ignored |
 | 502 | `http_error` | The page returned another 4xx or 5xx status |
-| 502 | `unreachable` | DNS, connection or TLS failure |
-| 504 | `timeout` | The page or the audit took too long |
+| 502 | `unreachable` | DNS or connection failure |
+| 504 | `timeout` | `DOMContentLoaded` or the audit took too long |
 | 500 | `scan_failed` | The browser failed |
 
 ## Settings
@@ -105,9 +106,15 @@ Errors have the form `{"error": {"code": "...", "message": "..."}}`:
 |----------|---------|--|
 | `DATABASE_URL` | `sqlite:///./a11y.db` | |
 | `DATA_DIR` | `data` | Screenshots are saved in its `snapshots` folder |
-| `SCAN_TIMEOUT_SECONDS` | `30` | Applies to page load and, separately, to the audit |
+| `SCAN_TIMEOUT_SECONDS` | `30` | Applies to page load and, separately, to the audit. A page that reaches `DOMContentLoaded` but not `load` is scanned with a warning |
 | `NETWORK_IDLE_TIMEOUT_SECONDS` | `10` | After this the page is scanned anyway, with a warning |
 | `ALLOW_PRIVATE_URLS` | `false` | Turns off the private address block. Local development only |
+
+## Browser
+
+Pages are loaded in headless Chromium with a desktop Chrome user agent, a 1366x768
+viewport and the `en-IN` locale. The scanner does not hide that it is automated, solve
+CAPTCHAs or try to get past bot protection. Sites that refuse it are reported as blocked.
 
 ## Security
 
@@ -118,7 +125,8 @@ rate limiting, so do not expose it publicly.
 
 ## Limitations
 
-- Block detection is a best guess based on status codes and common challenge page titles.
+- Block detection is a best guess based on status codes, connection errors, page titles and
+  known bot-check markers. Check the screenshot when a result looks unexpectedly clean.
 - Automated checks find only some accessibility problems. A clean result does not mean a
   page conforms to WCAG.
 

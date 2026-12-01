@@ -1,4 +1,5 @@
 import re
+import time
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,8 +13,10 @@ from app.errors import (
     PageUnreachable,
     ScanError,
     ScanTimeout,
+    TLSError,
 )
 from app.models import Violation
+from app.scanner.botcheck import has_challenge_title, is_bot_check
 from app.scanner.guard import host_and_port, validate_url
 from app.scanner.proxy import FilteringProxy
 from app.scanner.results import to_violations
@@ -34,19 +37,23 @@ return {{
   axe_version: result.testEngine.version,
 }};
 }}"""
+INJECT_AXE = f"""() => {{
+{AXE_SOURCE}
+;return true;
+}}"""
+FRAME_TIMEOUT_MS = 5000
 
 # Stop WebRTC and QUIC from sending traffic around the proxy.
 BROWSER_ARGS = [
     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
     "--disable-quic",
 ]
-CHALLENGE_TITLES = (
-    "just a moment",
-    "attention required",
-    "access denied",
-    "are you a robot",
-    "verify you are human",
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
 )
+VIEWPORT = {"width": 1366, "height": 768}
+LOCALE = "en-IN"
 
 
 @dataclass
@@ -73,7 +80,13 @@ def scan_page(url: str, settings: Settings) -> ScanResult:
                 args=BROWSER_ARGS,
             )
             try:
-                context = browser.new_context(bypass_csp=True, service_workers="block")
+                context = browser.new_context(
+                    user_agent=USER_AGENT.format(major=browser.version.split(".")[0]),
+                    viewport=VIEWPORT,
+                    locale=LOCALE,
+                    bypass_csp=True,
+                    service_workers="block",
+                )
                 return _scan(context.new_page(), url, settings, proxy)
             finally:
                 browser.close()
@@ -101,30 +114,48 @@ def _scan(page: Page, url: str, settings: Settings, proxy: FilteringProxy) -> Sc
             raise failure
 
     page.on("request", track)
+    started = time.monotonic()
     try:
-        response = page.goto(url, wait_until="load", timeout=timeout_ms)
+        response = page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
     except TimeoutError:
         raise ScanTimeout(
-            f"The page did not finish loading within {settings.scan_timeout_seconds:g}s."
+            f"The page did not load within {settings.scan_timeout_seconds:g}s."
         ) from None
     except Error as error:
         check_destination()
         raise _navigation_error(error) from error
 
     check_destination()
-    _check_response(response, page.title())
+    _check_response(response, page)
 
+    # A timeout of 0 would mean "wait forever".
+    remaining_ms = max(timeout_ms - (time.monotonic() - started) * 1000, 1)
     try:
-        page.wait_for_load_state(
-            "networkidle", timeout=settings.network_idle_timeout_seconds * 1000
-        )
+        page.wait_for_load_state("load", timeout=remaining_ms)
     except TimeoutError:
         warnings.append(
-            "Network did not become idle within "
-            f"{settings.network_idle_timeout_seconds:g}s; scanned the page as it was."
+            "The load event did not fire within "
+            f"{settings.scan_timeout_seconds:g}s; scanned the partially loaded page."
         )
+    else:
+        try:
+            page.wait_for_load_state(
+                "networkidle", timeout=settings.network_idle_timeout_seconds * 1000
+            )
+        except TimeoutError:
+            warnings.append(
+                "Network did not become idle within "
+                f"{settings.network_idle_timeout_seconds:g}s; scanned the page as it was."
+            )
 
     check_destination()
+    # Checked after waiting, so a check that clears by itself is not reported.
+    if is_bot_check(page):
+        raise PageBlocked(
+            "The site returned a bot-check page instead of its content, "
+            "so it was not scanned."
+        )
+
     page_html = page.content()
     axe = _run_axe(page, timeout_ms)
     # Taken after the audit because a full-page capture resizes the viewport.
@@ -152,15 +183,25 @@ def _scan(page: Page, url: str, settings: Settings, proxy: FilteringProxy) -> Sc
 def _navigation_error(error: Error) -> ScanError:
     match = re.search(r"net::(ERR_\w+)", error.message)
     reason = match.group(1) if match else error.message.splitlines()[0]
+    if reason.startswith("ERR_CERT_"):
+        return TLSError(
+            f"The site's TLS certificate could not be verified ({reason}), "
+            "so it was not scanned."
+        )
+    if reason == "ERR_HTTP2_PROTOCOL_ERROR":
+        return PageBlocked(
+            f"The site cut off the connection ({reason}), which usually means it "
+            "blocks automated browsers, so it was not scanned."
+        )
     return PageUnreachable(
         f"Could not load the page ({reason}). The site may be down "
         "or may be refusing automated browsers."
     )
 
 
-def _check_response(response: Response | None, title: str) -> None:
+def _check_response(response: Response | None, page: Page) -> None:
     status = response.status if response else 200
-    if status in (403, 429) or title.strip().lower().startswith(CHALLENGE_TITLES):
+    if status in (403, 429) or (status >= 400 and has_challenge_title(page)):
         raise PageBlocked(
             f"The site appears to block automated browsers (HTTP {status}), "
             "so it was not scanned."
@@ -171,8 +212,8 @@ def _check_response(response: Response | None, title: str) -> None:
 
 def _run_axe(page: Page, timeout_ms: float) -> dict:
     for frame in page.frames[1:]:
-        # A frame can detach while we are injecting into it.
+        # A frame can detach or still be loading; neither should stall the scan.
         with suppress(Error):
-            frame.evaluate(AXE_SOURCE)
+            frame.wait_for_function(INJECT_AXE, timeout=FRAME_TIMEOUT_MS)
     handle = page.wait_for_function(RUN_AXE, arg=WCAG_TAGS, timeout=timeout_ms)
     return handle.json_value()
