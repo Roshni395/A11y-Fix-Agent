@@ -1,3 +1,111 @@
 # A11y Fix Agent
 
 Audits websites for WCAG accessibility violations. Fixing them with an AI agent comes later.
+
+The current version is the audit core: it loads a page in headless Chromium, runs
+[axe-core](https://github.com/dequelabs/axe-core) with the WCAG 2.0, 2.1 and 2.2 A/AA
+rules, and stores the violations in SQLite.
+
+## Setup (Windows PowerShell, Python 3.11+)
+
+Run all commands from the project root.
+
+```powershell
+py -3.13 -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m playwright install chromium
+Copy-Item .env.example .env
+```
+
+To scan pages on your own machine or network, set `ALLOW_PRIVATE_URLS=true` in `.env`.
+
+## Run
+
+```powershell
+.\venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --reload
+```
+
+Interactive API docs: http://127.0.0.1:8000/docs
+
+```powershell
+$scan = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/scan -ContentType "application/json" -Body '{"url":"https://example.com"}'
+$scan | ConvertTo-Json -Depth 6
+Invoke-RestMethod "http://127.0.0.1:8000/scan/$($scan.scan_id)" | ConvertTo-Json -Depth 6
+```
+
+## Test
+
+```powershell
+.\venv\Scripts\python.exe -m pytest -v
+```
+
+## API
+
+`POST /scan` with `{"url": "..."}` returns `201`:
+
+```json
+{
+  "scan_id": 1,
+  "url": "https://example.com",
+  "final_url": "https://example.com/",
+  "created_at": "2026-12-01T12:00:00Z",
+  "warnings": [],
+  "violations": [
+    {
+      "rule_id": "image-alt",
+      "impact": "critical",
+      "wcag_tags": ["wcag2a", "wcag111"],
+      "help": "Images must have alternative text",
+      "help_url": "https://dequeuniversity.com/rules/axe/...",
+      "nodes": [
+        { "selector": "img", "html": "<img src=\"a.png\">", "failure_summary": "..." }
+      ]
+    }
+  ]
+}
+```
+
+In `selector`, ` >>> ` marks a step into an iframe or shadow root.
+
+`GET /scan/{scan_id}` returns a stored scan. Failed scans are not stored.
+
+Errors have the form `{"error": {"code": "...", "message": "..."}}`:
+
+| Status | Code | Meaning |
+|--------|------|---------|
+| 422 | `invalid_request` | The request body or path is wrong |
+| 422 | `invalid_url` | Not a usable `http` or `https` URL |
+| 422 | `blocked_address` | The URL leads to a local or private address |
+| 404 | `not_found` | No such scan |
+| 502 | `page_blocked` | The site appears to block automated browsers |
+| 502 | `http_error` | The page returned another 4xx or 5xx status |
+| 502 | `unreachable` | DNS, connection or TLS failure |
+| 504 | `timeout` | The page or the audit took too long |
+| 500 | `scan_failed` | The browser failed |
+
+## Settings
+
+| Variable | Default | |
+|----------|---------|--|
+| `DATABASE_URL` | `sqlite:///./a11y.db` | |
+| `SCAN_TIMEOUT_SECONDS` | `30` | Applies to page load and, separately, to the audit |
+| `NETWORK_IDLE_TIMEOUT_SECONDS` | `10` | After this the page is scanned anyway, with a warning |
+| `ALLOW_PRIVATE_URLS` | `false` | Turns off the private address block. Local development only |
+
+## Security
+
+All browser traffic goes through a local filtering proxy. It resolves each host, rejects
+addresses that are not publicly routable, and connects to the address it checked, so
+redirects, subresources and DNS rebinding are covered. The API has no authentication or
+rate limiting, so do not expose it publicly.
+
+## Limitations
+
+- Block detection is a best guess based on status codes and common challenge page titles.
+- Automated checks find only some accessibility problems. A clean result does not mean a
+  page conforms to WCAG.
+
+## Third-party code
+
+`backend/app/vendor/axe.min.js` is axe-core 4.14.1, licensed under MPL-2.0
+(see `axe-core.LICENSE` next to it).

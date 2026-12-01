@@ -1,12 +1,38 @@
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlmodel import Session
+from starlette.exceptions import HTTPException
 
 from app.config import Settings, get_settings
 from app.db import get_session
+from app.errors import ScanError
 from app.models import Scan, ScanRequest, ScanResponse
 from app.scanner import scan_page
 
 app = FastAPI(title="A11y Fix Agent")
+
+
+def error_response(status_code: int, code: str, message: str) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message}}, status_code)
+
+
+@app.exception_handler(ScanError)
+def handle_scan_error(request: Request, error: ScanError) -> JSONResponse:
+    return error_response(error.status_code, error.code, str(error))
+
+
+@app.exception_handler(RequestValidationError)
+def handle_bad_request(request: Request, error: RequestValidationError) -> JSONResponse:
+    first = error.errors()[0]
+    field = ".".join(str(part) for part in first["loc"])
+    return error_response(422, "invalid_request", f"{field}: {first['msg']}")
+
+
+@app.exception_handler(HTTPException)
+def handle_http_error(request: Request, error: HTTPException) -> JSONResponse:
+    code = "not_found" if error.status_code == 404 else "http_error"
+    return error_response(error.status_code, code, error.detail)
 
 
 @app.get("/health")
@@ -21,9 +47,10 @@ def create_scan(
     settings: Settings = Depends(get_settings),
     session: Session = Depends(get_session),
 ) -> ScanResponse:
-    result = scan_page(request.url, settings)
+    url = request.url.strip()
+    result = scan_page(url, settings)
     scan = Scan(
-        url=request.url,
+        url=url,
         final_url=result.final_url,
         warnings=result.warnings,
         violations=[v.model_dump() for v in result.violations],
