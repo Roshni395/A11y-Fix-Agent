@@ -4,8 +4,11 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
-from app.config import Settings
+from app.config import Settings, get_settings
+from app.db import get_engine
+from app.main import app
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -29,3 +32,13 @@ def fixture_url():
 @pytest.fixture(scope="session")
 def settings():
     return Settings(_env_file=None, allow_private_urls=True)
+
+
+@pytest.fixture
+def client(tmp_path, settings):
+    database_url = f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
+    test_settings = settings.model_copy(update={"database_url": database_url})
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+    get_engine(database_url).dispose()
