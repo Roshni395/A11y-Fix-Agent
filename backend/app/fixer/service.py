@@ -161,7 +161,8 @@ def _in_order(nodes: list, targets: list) -> tuple[list, list]:
     def rank(pair) -> tuple[bool, bool]:
         (rule_id, node), (element, _) = pair
         source = dict(identity(node.html)[1:]).get("src", "")
-        return is_ad_element(source, element), rule_id not in IMAGE_RULES
+        # An element that is gone cannot be told from an ad, so it goes last too.
+        return element is None or is_ad_element(source, element), rule_id not in IMAGE_RULES
 
     paired = sorted(zip(nodes, targets), key=rank)
     return [node for node, _ in paired], [target for _, target in paired]
