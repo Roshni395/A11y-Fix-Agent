@@ -56,6 +56,17 @@ REVERT = """(element, previous) => {
 }"""
 
 
+# Which group of buttons an element belongs to, and its place in it. The group id is
+# a script property, so the page's HTML is unchanged.
+PLACE = """(element) => {
+  let box = element.parentElement || element;
+  while (box.children.length === 1 && box.parentElement) box = box.parentElement;
+  box.__a11yGroup ||= String(Math.random());
+  const buttons = [...box.querySelectorAll("button, [role=button], input[type=button]")];
+  return { group: box.__a11yGroup, position: buttons.indexOf(element) + 1 };
+}"""
+
+
 def find_element(page: Page, selector: str) -> ElementHandle | None:
     """Resolve a stored selector, where " >>> " steps into a frame or shadow root."""
     scope = page.main_frame

@@ -15,7 +15,7 @@ from sqlmodel import Session
 from app.fixer import cache, prompts
 from app.fixer.context import ElementContext, gather_context
 from app.fixer.dom import apply_fix, check_element
-from app.fixer.guardrails import check
+from app.fixer.guardrails import borrowed_from_nearby, check
 from app.fixer.rules import IMAGE_RULES
 from app.fixer.schemas import Classification, FixDraft, Status
 from app.llm.base import LLMError, LLMOutputError, LLMProvider, LLMUnavailableError
@@ -128,6 +128,13 @@ def build_graph(tools: Tools):
             return {
                 "status": Status.NEEDS_REVIEW,
                 "reason": f"Confidence below {CONFIDENCE_THRESHOLD}; not applied.",
+            }
+        if borrowed := borrowed_from_nearby(
+            state["rule_id"], proposal, state["context"], seen
+        ):
+            return {
+                "status": Status.NEEDS_REVIEW,
+                "reason": f'"{borrowed}" comes only from nearby text; not applied.',
             }
         return {"retry": False}
 

@@ -1,7 +1,8 @@
 """Reopens a scanned page, fixes what it can, and records every element."""
 
 import logging
-from collections import Counter
+import re
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
@@ -11,7 +12,7 @@ from sqlmodel import Session, delete, select
 
 from app.config import Settings
 from app.fixer import cache
-from app.fixer.dom import check_element, find_element, identity
+from app.fixer.dom import PLACE, apply_fix, check_element, find_element, identity
 from app.fixer.graph import Tools, build_graph
 from app.fixer.rules import ALLOWED_ATTRIBUTES, IMAGE_RULES
 from app.fixer.schemas import Status
@@ -87,6 +88,7 @@ def fix_scan(
             done += fix.status != Status.NOT_ATTEMPTED
             on_progress(done)
 
+        _number_repeats(applied)
         _recheck(applied)
         db.commit()
         after = to_violations(run_axe(page, timeout_ms)["violations"])
@@ -171,6 +173,29 @@ def _fix_element(fix: Fix, element: ElementHandle, tools: Tools) -> None:
         if not fix.cached and fix.status != Status.FAILED:
             key = cache.draft_key(fix.rule_id, state["context"])
             cache.store_draft(tools.db, key, draft)
+
+
+def _number_repeats(applied: list[tuple[Fix, ElementHandle]]) -> None:
+    """Tell apart buttons in one group that were given the same name."""
+    groups = defaultdict(list)
+    for fix, element in applied:
+        label = (fix.proposed_attributes or {}).get("aria-label")
+        if fix.rule_id != "button-name" or not label:
+            continue
+        with suppress(Error):
+            place = element.evaluate(PLACE)
+            base = re.sub(r"\s*\d+$", "", label)
+            member = (fix, element, base, place["position"])
+            groups[place["group"], base.casefold()].append(member)
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        for fix, element, base, position in members:
+            attributes = {"aria-label": f"{base} {position}"}
+            with suppress(Error):
+                apply_fix(element, attributes)
+                fix.proposed_attributes = attributes
+                fix.reason = "Numbered to tell it apart from similar buttons."
 
 
 def _recheck(applied: list[tuple[Fix, ElementHandle]]) -> None:

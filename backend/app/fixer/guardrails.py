@@ -72,7 +72,7 @@ def _check_image_role(rule_id: str, role: Role | None, attributes: dict) -> str:
 
 
 def _normalise(text: str) -> str:
-    return " ".join(re.findall(r"\w+", text.lower()))
+    return " ".join(re.findall(r"\w+", text.lower().replace("&", " and ")))
 
 
 def _repeats(value: str, context: ElementContext) -> bool:
@@ -89,10 +89,12 @@ def _repeats(value: str, context: ElementContext) -> bool:
     return False
 
 
-def _invented_names(value: str, context: ElementContext, seen_text: str) -> list[str]:
-    known = f"{' '.join(context.text_fields().values())} {seen_text}".lower()
-    invented = []
-    for sentence in re.split(r"[.!?:|]\s+|\s[-–—|]\s", value):
+def _names(value: str) -> list[str]:
+    """Words that look like names: capitalised for a reason other than position."""
+    names = []
+    # The dot after an initial, as in "G. Kumar", does not end a sentence.
+    ends = r"(?<!\b[A-Z])\.\s+|[!?:|]\s+|\s[-–—|]\s"
+    for sentence in re.split(ends, value):
         words = re.findall(r"[^\W\d_][\w'’]*", sentence)
         for position, word in enumerate(words):
             if not word[0].isupper() or word in COMMON_CAPITALS:
@@ -100,6 +102,53 @@ def _invented_names(value: str, context: ElementContext, seen_text: str) -> list
             # A sentence starts with a capital anyway, unless a name follows on.
             if position == 0 and not (len(words) > 1 and words[1][0].isupper()):
                 continue
-            if word.lower().removesuffix("'s") not in known:
-                invented.append(word)
-    return invented
+            names.append(word)
+    return names
+
+
+def _invented_names(value: str, context: ElementContext, seen_text: str) -> list[str]:
+    known = f"{' '.join(context.text_fields().values())} {seen_text}".lower()
+    return [n for n in _names(value) if n.lower().removesuffix("'s") not in known]
+
+
+def borrowed_from_nearby(
+    rule_id: str, draft: FixDraft, context: ElementContext, seen_text: str = ""
+) -> str:
+    """Return a name or phrase found only in text near the element, or "".
+
+    Nearby text may belong to a neighbouring item, so a person should check it.
+    """
+    if rule_id not in (*IMAGE_RULES, "link-name"):
+        return ""
+    own = _normalise(
+        " ".join(
+            [
+                context.outer_html,
+                context.parent_interactive,
+                context.parent_text,
+                context.source_url,
+                context.file_name,
+                seen_text,
+                draft.visible_text,
+            ]
+        )
+    )
+    nearby = _normalise(
+        " ".join(
+            [context.nearest_heading, context.surrounding_text, context.figcaption]
+        )
+    )
+    nearby_words = set(nearby.split())
+    for name, value in draft.attributes.to_dom().items():
+        if name not in TEXT_ATTRIBUTES:
+            continue
+        for word in _names(value):
+            plain = _normalise(word.removesuffix("'s"))
+            if plain in nearby_words and plain not in own:
+                return word
+        words = _normalise(value).split()
+        for start in range(len(words) - 3):
+            phrase = " ".join(words[start : start + 4])
+            if f" {phrase} " in f" {nearby} " and phrase not in own:
+                return phrase
+    return ""

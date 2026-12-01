@@ -5,7 +5,7 @@ from sqlmodel import Session
 from app.db import get_engine
 from app.fixer import cache
 from app.fixer.context import ElementContext
-from app.fixer.guardrails import check
+from app.fixer.guardrails import borrowed_from_nearby, check
 from app.fixer.schemas import FixDraft
 
 CONTEXT = ElementContext(
@@ -107,3 +107,41 @@ def test_no_role_is_cached_without_identifying_bytes():
     assert cache.classification_key(photo)
     assert cache.classification_key(blank) is None
     assert cache.classification_key(CONTEXT) is None
+
+
+def test_ampersand_counts_as_and():
+    context = ElementContext(outer_html="<img>", parent_text="Sports & fitness")
+
+    assert "repeats text" in check("image-alt", draft(alt="Sports and fitness"), context)
+
+
+CARD = ElementContext(
+    outer_html='<img src="thumb.jpg">',
+    parent_interactive='<a href="/author/anuj-kumar"><img src="thumb.jpg"></a>',
+    nearest_heading="Why are churches coming under attack in West Bengal?",
+    surrounding_text="Focus Tamil Nadu with G. Kubhendrakumar. Anuj Kumar",
+)
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "text", "borrowed"),
+    [
+        ("image-alt", "Video with G. Kubhendrakumar", "Kubhendrakumar"),
+        ("image-alt", "Clip: why are churches coming under attack", "why are churches coming"),
+        ("link-name", "Watch the West Bengal report", "West"),
+        ("image-alt", "A man talking to the camera", ""),
+        ("link-name", "Anuj Kumar", ""),
+        ("button-name", "Open West Bengal", ""),
+    ],
+)
+def test_names_and_headlines_borrowed_from_nearby(rule_id, text, borrowed):
+    name = "alt" if rule_id == "image-alt" else "aria_label"
+
+    assert borrowed_from_nearby(rule_id, draft(**{name: text}), CARD) == borrowed
+
+
+def test_a_name_readable_in_the_image_is_not_borrowed():
+    proposal = draft("text-image", alt="Focus Tamil Nadu")
+
+    assert borrowed_from_nearby("image-alt", proposal, CARD)
+    assert borrowed_from_nearby("image-alt", proposal, CARD, "FOCUS TAMIL NADU") == ""

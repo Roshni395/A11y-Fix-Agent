@@ -51,7 +51,7 @@ Other rules are recorded as `not_supported`.
 | Status | Meaning |
 |--------|---------|
 | `verified` | Passes axe and the guardrails. **Not** a check that the text is accurate |
-| `needs_review` | The model's own confidence was below 0.7, so it was not applied |
+| `needs_review` | Not applied: confidence below 0.7, or an image or link text uses a name or phrase found only in nearby text |
 | `failed` | See `reason`: rejected three times, or the element changed |
 | `not_supported` | Rule outside this version |
 | `not_attempted` | The model stopped being available before this element |
@@ -86,6 +86,7 @@ If a rejected answer came from the cache and the image has no role yet, the retr
 through `classify` first.
 
 - Each element gets one attempt and up to two retries, with the rejection reason passed back.
+- Buttons in one group that are given the same name are numbered by position.
 - Only the attributes above can be written, because page content is untrusted input to
   the model.
 - Two caches. An image's **role** and visible text are keyed by the image bytes only, so

@@ -296,3 +296,32 @@ def test_rerun_hits_both_caches(client, scan_id):
     images = [f for f in fixes if f["rule_id"] == "image-alt"]
     assert summary["classification_cache_hits"] == len(images) == 2
     assert summary["draft_cache_hits"] == sum(f["cached"] for f in fixes) > len(images)
+
+
+def carousel_answer(call):
+    if call.schema is Classification:
+        return {"role": "functional", "visible_text": "", "reasoning": "In a link."}
+    if rule_of(call) == "image-alt":
+        return draft({"alt": "Talk by Meera Nair"}, "functional")
+    label = "Next" if 'id="next-' in call.prompt else "Go to slide"
+    return draft({"aria_label": label})
+
+
+def test_repeated_buttons_are_numbered_and_borrowed_names_held(client, fixture_url):
+    scan_id = scan_page_named(client, fixture_url, "carousel_page")
+
+    summary, fixes = run(client, scan_id, FakeProvider(carousel_answer))
+
+    html = Path(summary["fixed_page_path"]).read_text(encoding="utf-8")
+    for number in (1, 2, 3):
+        dot = by_selector(fixes, f"#dot{number}")
+        assert dot["proposed_attributes"] == {"aria-label": f"Go to slide {number}"}
+        assert dot["status"] == "verified"
+        assert f'aria-label="Go to slide {number}"' in html
+    # Alike buttons in separate groups keep their names.
+    for selector in ("#next-a", "#next-b"):
+        assert by_selector(fixes, selector)["proposed_attributes"] == {"aria-label": "Next"}
+    card = by_selector(fixes, "#card")
+    assert card["status"] == "needs_review"
+    assert "nearby text" in card["reason"]
+    assert "Talk by Meera Nair" not in html
