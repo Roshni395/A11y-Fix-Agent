@@ -19,7 +19,13 @@ export type Scan = {
   passes_count: number;
 };
 
-export type Status = "verified" | "needs_review" | "failed" | "not_supported" | "not_attempted";
+export type Status =
+  | "verified"
+  | "needs_review"
+  | "failed"
+  | "third_party"
+  | "not_supported"
+  | "not_attempted";
 export type Decision = "pending" | "approved" | "edited" | "rejected";
 
 export type Fix = {

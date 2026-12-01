@@ -15,6 +15,8 @@ class Status(StrEnum):
     VERIFIED = "verified"
     NEEDS_REVIEW = "needs_review"
     FAILED = "failed"
+    # Inserted by an ad network, so not fixable in the site's code.
+    THIRD_PARTY = "third_party"
     NOT_SUPPORTED = "not_supported"
     # The model stopped being available before this element.
     NOT_ATTEMPTED = "not_attempted"

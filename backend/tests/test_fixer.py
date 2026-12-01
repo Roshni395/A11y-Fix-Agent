@@ -62,15 +62,16 @@ def scan_id(client, fixture_url):
     return response.json()["scan_id"]
 
 
-def start(client, scan_id):
-    response = client.post(f"/scan/{scan_id}/fix")
+def start(client, scan_id, max_elements=None):
+    body = None if max_elements is None else {"max_elements": max_elements}
+    response = client.post(f"/scan/{scan_id}/fix", json=body)
     assert response.status_code == 202, response.text
     return response.json()
 
 
-def run(client, scan_id, provider):
+def run(client, scan_id, provider, max_elements=None):
     use(provider)
-    job = wait_for(client, start(client, scan_id)["job_id"])
+    job = wait_for(client, start(client, scan_id, max_elements)["job_id"])
     assert job["status"] == "done", job
     fixes = client.get(f"/scan/{scan_id}/fixes").json()
     return job["summary"], fixes

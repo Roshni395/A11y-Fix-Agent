@@ -61,6 +61,7 @@ Other rules are recorded as `not_supported`.
 | Status | Meaning |
 |--------|---------|
 | `verified` | Passes axe and the guardrails. **Not** a check that the text is accurate |
+| `third_party` | Inserted by an ad network (a host in `backend/app/ad_domains.txt`, or inside its iframe). Not sent to the model |
 | `needs_review` | Not applied: confidence below 0.7, or an image or link text uses a name or phrase found only in nearby text |
 | `failed` | See `reason`: rejected three times, or the element changed |
 | `not_supported` | Rule outside this version |
@@ -95,6 +96,10 @@ flowchart TD
 If a rejected answer came from the cache and the image has no role yet, the retry goes
 through `classify` first.
 
+- Elements are handled in this order: the site's own images, then other elements, then
+  ad network content last. A tracking pixel (an `img` of 2px or less) gets `alt=""` without
+  the model. Elements no longer found on the reopened page are skipped; they do not count
+  as done or use up `max_elements`.
 - Each element gets one attempt and up to two retries, with the rejection reason passed back.
 - Buttons in one group that are given the same name are numbered by position.
 - Only the attributes above can be written, because page content is untrusted input to

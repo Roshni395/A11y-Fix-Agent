@@ -138,7 +138,11 @@ class JobRunner:
                 update(status=JobStatus.FAILED, error=failure)
             else:
                 status = JobStatus.CANCELLED if cancelled.is_set() else JobStatus.DONE
-                update(status=status, summary=summary.model_dump(mode="json"))
+                update(
+                    status=status,
+                    total=summary.elements_total,
+                    summary=summary.model_dump(mode="json"),
+                )
 
 
 runner = JobRunner()

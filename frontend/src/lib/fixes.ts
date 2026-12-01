@@ -1,7 +1,14 @@
 import type { Fix, Status } from "../api";
 
 // The order a reviewer should meet them in.
-const STATUS_ORDER: Status[] = ["needs_review", "failed", "verified", "not_attempted", "not_supported"];
+const STATUS_ORDER: Status[] = [
+  "needs_review",
+  "failed",
+  "verified",
+  "third_party",
+  "not_attempted",
+  "not_supported",
+];
 
 export type Filter = Status | "all";
 

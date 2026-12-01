@@ -10,6 +10,7 @@ from urllib.parse import unquote, unquote_to_bytes, urlsplit
 from playwright.sync_api import ElementHandle, Error
 
 from app.fixer.rules import VISUAL_RULES
+from app.fixer.third_party import is_ad_element
 from app.llm.base import image_type
 from app.scanner.session import PageSession
 
@@ -36,8 +37,15 @@ DESCRIBE = """(element) => {
     node = node.parentElement;
   }
 
+  const size = (name) => parseFloat(element.getAttribute(name));
+  const box = element.getBoundingClientRect();
+  const tiny = element.tagName === "IMG" && (
+    (size("width") <= 2 && size("height") <= 2) ||
+    (box.width > 0 && box.height > 0 && box.width <= 2 && box.height <= 2));
+
   const source = element.currentSrc || element.src || "";
   return {
+    tracking_pixel: tiny,
     placeholder: element.naturalWidth <= 1 && element.naturalHeight <= 1,
     outer_html: root ? element.cloneNode(false).outerHTML : element.outerHTML,
     parent_interactive: parent ? parent.outerHTML : "",
@@ -79,10 +87,21 @@ class ElementContext:
     placeholder: bool = False
     # The link or button around the element already has a name of its own.
     parent_named: bool = False
+    # A 1x1 or similar image that only exists to count visits.
+    tracking_pixel: bool = False
+    # An ad network's image, or anything inside its iframe.
+    third_party: bool = False
 
     def text_fields(self) -> dict[str, str]:
         values = asdict(self)
-        for name in ("image", "source_bytes", "placeholder", "parent_named"):
+        for name in (
+            "image",
+            "source_bytes",
+            "placeholder",
+            "parent_named",
+            "tracking_pixel",
+            "third_party",
+        ):
             del values[name]
         return {name: value for name, value in values.items() if value}
 
@@ -111,6 +130,7 @@ def gather_context(
         source_url="" if is_data else source[:300],
     )
     context.parent_interactive = context.parent_interactive[:HTML_LIMIT]
+    context.third_party = is_ad_element("" if is_data else source, element)
     context.source_bytes = _source_bytes(session, source)
     if rule_id in VISUAL_RULES:
         context.image = _picture(element, context.source_bytes)

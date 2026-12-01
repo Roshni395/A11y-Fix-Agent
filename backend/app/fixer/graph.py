@@ -18,6 +18,7 @@ from app.fixer.dom import apply_fix, check_element
 from app.fixer.guardrails import borrowed_from_nearby, check
 from app.fixer.rules import IMAGE_RULES
 from app.fixer.schemas import Attributes, Classification, FixDraft, Role, Status
+from app.fixer.third_party import REASON
 from app.llm.base import LLMError, LLMOutputError, LLMProvider, LLMUnavailableError
 from app.scanner.session import PageSession
 
@@ -102,8 +103,13 @@ def build_graph(tools: Tools):
 
     def gather(state: State) -> State:
         context = gather_context(tools.page, state["element"], state["rule_id"])
-        if state["rule_id"] in IMAGE_RULES and context.parent_named:
-            return {"context": context, "draft": _decorative(state["rule_id"]), "shortcut": True}
+        rule_id = state["rule_id"]
+        if rule_id == "image-alt" and context.tracking_pixel:
+            return {"context": context, "draft": _decorative(rule_id), "shortcut": True}
+        if context.third_party:
+            return {"context": context, "status": Status.THIRD_PARTY, "reason": REASON}
+        if rule_id in IMAGE_RULES and context.parent_named:
+            return {"context": context, "draft": _decorative(rule_id), "shortcut": True}
         return {"context": context}
 
     def lookup(state: State) -> State:
@@ -173,6 +179,11 @@ def build_graph(tools: Tools):
 
         return choose
 
+    def after_gather(state: State) -> str:
+        if state.get("status"):
+            return END
+        return "apply" if state.get("shortcut") else "lookup"
+
     def after_lookup(state: State) -> str:
         return "review" if state["cached"] else _next_writer(state)
 
@@ -180,9 +191,7 @@ def build_graph(tools: Tools):
     for node in (gather, lookup, classify, draft, review, apply):
         graph.add_node(node.__name__, node)
     graph.add_edge(START, "gather")
-    graph.add_conditional_edges(
-        "gather", lambda s: "apply" if s.get("shortcut") else "lookup", ["lookup", "apply"]
-    )
+    graph.add_conditional_edges("gather", after_gather, ["lookup", "apply", END])
     writers = ["classify", "draft"]
     graph.add_conditional_edges("lookup", after_lookup, ["review", *writers])
     graph.add_conditional_edges("classify", route("draft"), [*writers, END])

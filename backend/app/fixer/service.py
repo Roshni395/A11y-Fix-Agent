@@ -16,6 +16,7 @@ from app.fixer.dom import PLACE, apply_fix, check_element, find_element, identit
 from app.fixer.graph import Tools, build_graph
 from app.fixer.rules import ALLOWED_ATTRIBUTES, IMAGE_RULES
 from app.fixer.schemas import Status
+from app.fixer.third_party import is_ad_element
 from app.llm.base import LLMProvider, LLMUnavailableError, image_type
 from app.models import Fix, FixSummary, Scan, Violation, ViolationCount
 from app.scanner.browser import run_axe
@@ -62,11 +63,10 @@ def fix_scan(
         db.exec(delete(Fix).where(Fix.scan_id == scan.id))
         db.commit()
 
-        # Image fixes go first, as they can also name the link around an image.
         nodes = [(v.rule_id, node) for v in stored for node in v.nodes]
-        nodes.sort(key=lambda item: item[0] not in IMAGE_RULES)
         # Every element is located before any fix changes what selectors match.
         targets = _locate(page, nodes, before)
+        nodes, targets = _in_order(nodes, targets)
 
         tools = Tools(page_session, db, provider)
         applied: list[tuple[Fix, ElementHandle]] = []
@@ -81,14 +81,21 @@ def fix_scan(
                 status=Status.FAILED,
                 reason=problem,
             )
+            worked_on = True
             if rule_id not in ALLOWED_ATTRIBUTES:
                 fix.status, fix.reason = Status.NOT_SUPPORTED, ""
+            elif element is None:
+                # Skipped: it neither counts as done nor uses up the limit.
+                worked_on = False
             elif cancelled():
                 fix.status, fix.reason = Status.NOT_ATTEMPTED, "Cancelled."
             elif remaining == 0:
                 fix.status = Status.NOT_ATTEMPTED
-                fix.reason = f"Beyond the limit of {max_elements} elements."
-            elif element:
+                fix.reason = (
+                    f"Beyond the limit of {max_elements} "
+                    f"element{'' if max_elements == 1 else 's'}."
+                )
+            else:
                 try:
                     _fix_element(fix, element, tools, settings)
                 except LLMUnavailableError as error:
@@ -103,9 +110,9 @@ def fix_scan(
             db.add(fix)
             db.commit()
             logger.info("Fix %s %s: %s", rule_id, fix.status, fix.reason or "ok")
-            if rule_id in ALLOWED_ATTRIBUTES and remaining:
+            if worked_on and rule_id in ALLOWED_ATTRIBUTES and remaining:
                 remaining -= 1
-            done += fix.status != Status.NOT_ATTEMPTED
+            done += worked_on and fix.status != Status.NOT_ATTEMPTED
             on_progress(done)
 
         _number_repeats(applied)
@@ -117,6 +124,9 @@ def fix_scan(
     fixes = db.exec(select(Fix).where(Fix.scan_id == scan.id)).all()
     stopped = None
     total = elements_to_process([rule_id for rule_id, _ in nodes], max_elements)
+    if not cancelled() and not isinstance(tools.provider, _Unavailable):
+        # Elements that were not found on the page are not part of the job.
+        total = done
     if cancelled():
         stopped = "Cancelled."
     elif isinstance(tools.provider, _Unavailable):
@@ -140,6 +150,21 @@ def fix_scan(
         fixed_page_path=fixed_path,
         warnings=warnings,
     )
+
+
+def _in_order(nodes: list, targets: list) -> tuple[list, list]:
+    """The site's own images first, then other elements, ad network content last.
+
+    Images go first as they can also name the link around them.
+    """
+
+    def rank(pair) -> tuple[bool, bool]:
+        (rule_id, node), (element, _) = pair
+        source = dict(identity(node.html)[1:]).get("src", "")
+        return is_ad_element(source, element), rule_id not in IMAGE_RULES
+
+    paired = sorted(zip(nodes, targets), key=rank)
+    return [node for node, _ in paired], [target for _, target in paired]
 
 
 def _locate(page, nodes, live: list[Violation]) -> list[tuple]:

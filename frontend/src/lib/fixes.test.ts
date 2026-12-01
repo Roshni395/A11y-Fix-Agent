@@ -25,21 +25,22 @@ const fixes = [
   make(3, "needs_review"),
   make(4, "failed"),
   make(5, "needs_review"),
+  make(6, "third_party"),
 ];
 
 test("needs_review comes first, then failures, in id order", () => {
-  expect(sortFixes(fixes).map((fix) => fix.id)).toEqual([3, 5, 4, 1, 2]);
+  expect(sortFixes(fixes).map((fix) => fix.id)).toEqual([3, 5, 4, 1, 6, 2]);
   expect(fixes[0].id).toBe(1);
 });
 
 test("filters by status", () => {
   expect(filterFixes(fixes, "needs_review").map((fix) => fix.id)).toEqual([3, 5]);
-  expect(filterFixes(fixes, "all")).toHaveLength(5);
+  expect(filterFixes(fixes, "all")).toHaveLength(6);
 });
 
 test("counts and filter chips follow the statuses present", () => {
-  expect(countByStatus(fixes)).toMatchObject({ all: 5, needs_review: 2, verified: 1 });
-  expect(availableFilters(fixes)).toEqual(["all", "needs_review", "failed", "verified", "not_supported"]);
+  expect(countByStatus(fixes)).toMatchObject({ all: 6, needs_review: 2, verified: 1, third_party: 1 });
+  expect(availableFilters(fixes)).toEqual(["all", "needs_review", "failed", "verified", "third_party", "not_supported"]);
 });
 
 test("reads the proposed text and spots decorative images", () => {
