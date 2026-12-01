@@ -36,6 +36,35 @@ Other rules are recorded as `not_supported`.
 | `failed` | See `reason`: rejected three times, element changed, or model unavailable |
 | `not_supported` | Rule outside this version |
 
+### How one element is processed
+
+The loop in [`backend/app/fixer/graph.py`](backend/app/fixer/graph.py):
+
+```mermaid
+flowchart TD
+    start([element]) --> gather[gather context]
+    gather --> lookup{lookup: cached draft?}
+    lookup -- yes --> review
+    lookup -- "no, image rule" --> classify[classify image role]
+    lookup -- "no, other rule" --> draft
+    classify -- role --> draft[draft fix]
+    classify -- unreadable answer --> classify
+    draft -- answer --> review[review: guardrails and confidence]
+    draft -- unreadable answer --> draft
+    review -- accepted --> apply[apply to page and re-run axe]
+    review -- "guardrail rejects, with reason" --> draft
+    review -- "confidence below 0.7" --> needs([needs_review])
+    apply -- passes --> verified([verified])
+    apply -- "still fails: revert, with reason" --> draft
+    classify -. "model error or 3rd attempt" .-> failed([failed])
+    draft -. "model error or 3rd attempt" .-> failed
+    review -. "3rd attempt rejected" .-> failed
+    apply -. "3rd attempt rejected" .-> failed
+```
+
+If a rejected answer came from the cache and the image has no role yet, the retry goes
+through `classify` first.
+
 - Each element gets one attempt and up to two retries, with the rejection reason passed back.
 - Only the attributes above can be written, because page content is untrusted input to
   the model.
