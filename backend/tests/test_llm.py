@@ -6,7 +6,8 @@ from pydantic import BaseModel
 
 from app.llm.base import LLMError, LLMOutputError, LLMUnavailableError
 from app.llm.fake import FakeProvider
-from app.llm.gemini import BACKOFF_SECONDS, GeminiProvider
+from app.llm.gemini import GeminiProvider
+from app.llm.retry import BACKOFF_SECONDS
 
 
 class Answer(BaseModel):

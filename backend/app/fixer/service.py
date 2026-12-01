@@ -57,9 +57,8 @@ def fix_scan(
 
         tools = Tools(page_session, db, provider)
         applied: list[tuple[Fix, ElementHandle]] = []
-        for done, ((rule_id, node), (element, problem)) in enumerate(
-            zip(nodes, targets), start=1
-        ):
+        done = 0
+        for (rule_id, node), (element, problem) in zip(nodes, targets):
             fix = Fix(
                 scan_id=scan.id,
                 rule_id=rule_id,
@@ -74,10 +73,10 @@ def fix_scan(
                 try:
                     _fix_element(fix, element, tools)
                 except LLMUnavailableError as error:
-                    fix.reason = f"LLM unavailable: {error}"
+                    fix.status, fix.reason = Status.NOT_ATTEMPTED, str(error)
                     if not isinstance(tools.provider, _Unavailable):
+                        # Later elements can still be answered from the cache.
                         tools.provider = _Unavailable(str(error))
-                        warnings.append(f"{fix.reason} No further calls were made.")
                 except Error as error:
                     fix.reason = f"Browser error: {error.message.splitlines()[0]}"
                 if fix.status == Status.VERIFIED:
@@ -85,6 +84,7 @@ def fix_scan(
             db.add(fix)
             db.commit()
             logger.info("Fix %s %s: %s", rule_id, fix.status, fix.reason or "ok")
+            done += fix.status != Status.NOT_ATTEMPTED
             on_progress(done)
 
         _recheck(applied)
@@ -93,6 +93,13 @@ def fix_scan(
         fixed_path = _save_page(page.content(), scan, settings)
 
     fixes = db.exec(select(Fix).where(Fix.scan_id == scan.id)).all()
+    stopped = None
+    if isinstance(tools.provider, _Unavailable):
+        stopped = tools.provider.reason
+        warnings.append(
+            f"{stopped} Stopped calling the model; {done} of {len(nodes)} elements "
+            "were done. Run again later to continue."
+        )
     return FixSummary(
         scan_id=scan.id,
         statuses={s: Counter(f.status for f in fixes)[s] for s in Status},
@@ -102,6 +109,9 @@ def fix_scan(
         total_tokens=sum(f.tokens for f in fixes),
         classification_cache_hits=sum(f.classification_cached for f in fixes),
         draft_cache_hits=sum(f.cached for f in fixes),
+        elements_total=len(nodes),
+        elements_done=done,
+        stopped_reason=stopped,
         fixed_page_path=fixed_path,
         warnings=warnings,
     )

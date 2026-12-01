@@ -16,6 +16,8 @@ class Status(StrEnum):
     NEEDS_REVIEW = "needs_review"
     FAILED = "failed"
     NOT_SUPPORTED = "not_supported"
+    # The model stopped being available before this element.
+    NOT_ATTEMPTED = "not_attempted"
 
 
 class Strict(BaseModel):

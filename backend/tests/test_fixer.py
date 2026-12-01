@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.fixer.schemas import Classification
-from app.llm.base import LLMUnavailableError
+from app.llm.base import LLMQuotaExhausted
 from app.llm.fake import FakeProvider
 from app.llm.provider import get_provider
 from app.main import app
@@ -214,14 +214,40 @@ def test_cache_hit_skips_the_model(client, scan_id):
     assert len(fixes) == len({(f["rule_id"], f["selector"]) for f in fixes})
 
 
-def test_unavailable_model_stops_calling(client, scan_id):
-    provider = FakeProvider([LLMUnavailableError("quota")])
+def test_used_up_quota_stops_cleanly_and_reports_progress(client, scan_id):
+    calls_allowed = 4
 
-    summary, fixes = run(client, scan_id, provider)
+    def limited(call):
+        if len(provider.calls) > calls_allowed:
+            return LLMQuotaExhausted("daily quota is used up.")
+        return answer(call)
 
-    assert len(provider.calls) == 1
-    assert summary["statuses"]["verified"] == 0
-    assert "No further calls" in summary["warnings"][-1]
+    provider = use(FakeProvider(limited))
+
+    job = wait_for(client, start(client, scan_id)["job_id"])
+    summary = job["summary"]
+    fixes = client.get(f"/scan/{scan_id}/fixes").json()
+
+    assert job["status"] == "done"
+    assert len(provider.calls) == calls_allowed + 1
+    skipped = [f for f in fixes if f["status"] == "not_attempted"]
+    assert summary["statuses"]["verified"] >= 2
+    assert summary["statuses"]["failed"] == 0
+    assert summary["elements_done"] == summary["elements_total"] - len(skipped)
+    assert 0 < summary["elements_done"] < summary["elements_total"]
+    assert job["progress"]["done"] == summary["elements_done"]
+    assert summary["stopped_reason"] == "daily quota is used up."
+    assert "elements were done" in summary["warnings"][-1]
+
+
+def test_a_later_run_continues_where_the_quota_stopped(client, scan_id):
+    run(client, scan_id, FakeProvider([LLMQuotaExhausted("used up")]))
+
+    summary, _ = run(client, scan_id, FakeProvider(answer))
+
+    assert summary["stopped_reason"] is None
+    assert summary["elements_done"] == summary["elements_total"]
+    assert summary["statuses"]["not_attempted"] == 0
 
 
 def test_missing_api_key(client, scan_id):

@@ -96,6 +96,10 @@ class FixSummary(BaseModel):
     total_tokens: int
     classification_cache_hits: int
     draft_cache_hits: int
+    elements_total: int
+    elements_done: int
+    # Why model calls stopped before every element was handled.
+    stopped_reason: str | None
     fixed_page_path: str
     warnings: list[str]
 

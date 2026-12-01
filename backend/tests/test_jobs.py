@@ -5,7 +5,7 @@ from sqlmodel import Session
 
 from app.config import get_settings
 from app.db import get_engine
-from app.llm.base import LLMUnavailableError
+from app.llm.base import LLMError
 from app.llm.fake import FakeProvider
 from app.llm.provider import get_provider
 from app.main import app
@@ -39,7 +39,7 @@ def test_one_job_runs_at_a_time_with_progress(client, page_url):
 
     def blocked(call):
         assert release.wait(60)
-        return LLMUnavailableError("stop here")
+        return LLMError("no answer")
 
     use(FakeProvider(blocked))
     first_scan, second_scan = scan(client, page_url), scan(client, page_url)

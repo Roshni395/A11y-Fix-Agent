@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,7 +14,10 @@ class Settings(BaseSettings):
     network_idle_timeout_seconds: float = 10
     allow_private_urls: bool = False
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    groq_api_key: SecretStr | None = None
+    groq_model: str = "qwen/qwen3.8-27b"
+    llm_provider: Literal["gemini", "groq"] = "gemini"
 
 
 @lru_cache

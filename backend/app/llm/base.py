@@ -26,6 +26,10 @@ class LLMUnavailableError(LLMError):
     """Still rate limited or overloaded after backing off; stop calling."""
 
 
+class LLMQuotaExhausted(LLMUnavailableError):
+    """The daily quota is used up; waiting will not help today."""
+
+
 def image_type(data: bytes) -> str | None:
     if data.startswith(b"\x89PNG"):
         return "image/png"

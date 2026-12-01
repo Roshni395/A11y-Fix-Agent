@@ -4,11 +4,15 @@ from app.config import Settings, get_settings
 from app.errors import LLMNotConfigured
 from app.llm.base import LLMProvider
 from app.llm.gemini import GeminiProvider
+from app.llm.groq import GroqProvider
 
 
 def get_provider(settings: Settings = Depends(get_settings)) -> LLMProvider:
-    if not settings.gemini_api_key:
-        raise LLMNotConfigured("Set GEMINI_API_KEY in .env to generate fixes.")
-    return GeminiProvider(
-        settings.gemini_api_key.get_secret_value(), settings.gemini_model
-    )
+    key, model, provider = {
+        "gemini": (settings.gemini_api_key, settings.gemini_model, GeminiProvider),
+        "groq": (settings.groq_api_key, settings.groq_model, GroqProvider),
+    }[settings.llm_provider]
+    if not key or not key.get_secret_value():
+        name = f"{settings.llm_provider.upper()}_API_KEY"
+        raise LLMNotConfigured(f"Set {name} in .env to generate fixes.")
+    return provider(key.get_secret_value(), model)

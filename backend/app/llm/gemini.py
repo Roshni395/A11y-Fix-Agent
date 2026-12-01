@@ -11,15 +11,13 @@ from app.llm.base import (
     LLMError,
     LLMOutputError,
     LLMProvider,
-    LLMUnavailableError,
     LLMResponse,
     image_type,
 )
+from app.llm.retry import RETRYABLE, Transient, call_with_backoff
 
 logger = logging.getLogger(__name__)
 
-BACKOFF_SECONDS = (2, 4, 8, 16, 32)
-RETRYABLE = {429, 500, 503}
 REQUEST_TIMEOUT_MS = 60_000
 # One call at a time, even when several requests are being served.
 _call_lock = threading.Lock()
@@ -66,7 +64,7 @@ class GeminiProvider(LLMProvider):
         return LLMResponse(data, tokens)
 
     def _call(self, contents: list, config: types.GenerateContentConfig):
-        for delay in (*BACKOFF_SECONDS, None):
+        def attempt():
             try:
                 return self._client.models.generate_content(
                     model=self.model, contents=contents, config=config
@@ -74,14 +72,11 @@ class GeminiProvider(LLMProvider):
             except errors.APIError as error:
                 if error.code not in RETRYABLE:
                     raise LLMError(f"Gemini error {error.code}: {error.message}") from None
-                if delay is None:
-                    raise LLMUnavailableError(
-                        f"Gemini error {error.code} after retries: {error.message}"
-                    ) from None
-                logger.warning("Gemini error %s, retrying in %ss", error.code, delay)
-                self._sleep(delay)
+                raise Transient(error.code, error.message, *_limits(error)) from None
             except Exception as error:
                 raise LLMError(f"Gemini request failed: {type(error).__name__}") from None
+
+        return call_with_backoff("Gemini", attempt, self._sleep)
 
     def _log_usage(self, response) -> int:
         usage = response.usage_metadata
@@ -95,3 +90,17 @@ class GeminiProvider(LLMProvider):
             total,
         )
         return total
+
+
+def _limits(error: errors.APIError) -> tuple[float, bool]:
+    """How long the server asks to wait, and whether a daily quota was hit."""
+    body = error.details if isinstance(error.details, dict) else {}
+    retry_after, daily = 0.0, False
+    for item in body.get("error", body).get("details", []):
+        if delay := item.get("retryDelay"):
+            retry_after = float(delay.rstrip("s"))
+        daily = daily or any(
+            "PerDay" in violation.get("quotaId", "")
+            for violation in item.get("violations", [])
+        )
+    return retry_after, daily
