@@ -12,12 +12,19 @@ reopens a scanned page, writes fixes with Gemini, and checks each one with axe.
 Set `GEMINI_API_KEY` in `.env`, then:
 
 ```powershell
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/scan/1/fix -TimeoutSec 1800 | ConvertTo-Json -Depth 5
+$job = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/scan/1/fix
+Invoke-RestMethod "http://127.0.0.1:8000/jobs/$($job.job_id)" | ConvertTo-Json -Depth 5
 Invoke-RestMethod http://127.0.0.1:8000/scan/1/fixes | ConvertTo-Json -Depth 5
 ```
 
-The request runs until every element is done, one model call at a time, so it can take
-several minutes.
+`POST /scan/{id}/fix` returns `202` with a `job_id` straight away. `GET /jobs/{job_id}`
+gives `status` (`queued`, `running`, `done` or `failed`), `progress` (`done` and `total`
+elements), the `summary` once done, and an `error` if the job failed.
+
+Jobs run one at a time, with one model call at a time. Posting again for a scan that is
+already queued or running returns the same job. Stopping the server ends the current job,
+which is then reported as `failed` with the code `interrupted`. Run a single server
+process, since the queue is held in memory.
 
 | Rules fixed | What is set |
 |-------------|-------------|

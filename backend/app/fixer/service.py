@@ -2,6 +2,7 @@
 
 import logging
 from collections import Counter
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 
@@ -34,7 +35,11 @@ class _Unavailable(LLMProvider):
 
 
 def fix_scan(
-    scan: Scan, db: Session, provider: LLMProvider, settings: Settings
+    scan: Scan,
+    db: Session,
+    provider: LLMProvider,
+    settings: Settings,
+    on_progress: Callable[[int], None] = lambda done: None,
 ) -> FixSummary:
     timeout_ms = settings.scan_timeout_seconds * 1000
     with open_page(scan.url, settings) as page_session:
@@ -52,7 +57,9 @@ def fix_scan(
 
         tools = Tools(page_session, db, provider)
         applied: list[tuple[Fix, ElementHandle]] = []
-        for (rule_id, node), (element, problem) in zip(nodes, targets):
+        for done, ((rule_id, node), (element, problem)) in enumerate(
+            zip(nodes, targets), start=1
+        ):
             fix = Fix(
                 scan_id=scan.id,
                 rule_id=rule_id,
@@ -78,6 +85,7 @@ def fix_scan(
             db.add(fix)
             db.commit()
             logger.info("Fix %s %s: %s", rule_id, fix.status, fix.reason or "ok")
+            on_progress(done)
 
         _recheck(applied)
         db.commit()

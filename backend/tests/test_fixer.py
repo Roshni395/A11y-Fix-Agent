@@ -10,6 +10,7 @@ from app.llm.base import LLMUnavailableError
 from app.llm.fake import FakeProvider
 from app.llm.provider import get_provider
 from app.main import app
+from jobs_helpers import wait_for
 
 GOOD = {
     "image-alt": {"alt": "A red drinking flask"},
@@ -61,12 +62,18 @@ def scan_id(client, fixture_url):
     return response.json()["scan_id"]
 
 
+def start(client, scan_id):
+    response = client.post(f"/scan/{scan_id}/fix")
+    assert response.status_code == 202, response.text
+    return response.json()
+
+
 def run(client, scan_id, provider):
     use(provider)
-    response = client.post(f"/scan/{scan_id}/fix")
-    assert response.status_code == 200, response.text
+    job = wait_for(client, start(client, scan_id)["job_id"])
+    assert job["status"] == "done", job
     fixes = client.get(f"/scan/{scan_id}/fixes").json()
-    return response.json(), fixes
+    return job["summary"], fixes
 
 
 def by_selector(fixes, selector, rule_id=None):

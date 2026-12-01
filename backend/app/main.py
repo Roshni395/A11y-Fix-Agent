@@ -9,10 +9,10 @@ from starlette.exceptions import HTTPException
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ScanError
-from app.fixer.service import fix_scan
+from app.jobs import current_state, runner
 from app.llm.base import LLMProvider
 from app.llm.provider import get_provider
-from app.models import Fix, FixSummary, Scan, ScanRequest, ScanResponse
+from app.models import Fix, Job, JobResponse, Scan, ScanRequest, ScanResponse
 from app.scanner import scan_page
 from app.snapshots import save_screenshot
 
@@ -86,14 +86,23 @@ def read_scan(scan_id: int, session: Session = Depends(get_session)) -> ScanResp
     return ScanResponse.from_scan(find_scan(session, scan_id))
 
 
-@app.post("/scan/{scan_id}/fix")
-def create_fixes(
+@app.post("/scan/{scan_id}/fix", status_code=202)
+def create_fix_job(
     scan_id: int,
     settings: Settings = Depends(get_settings),
     session: Session = Depends(get_session),
     provider: LLMProvider = Depends(get_provider),
-) -> FixSummary:
-    return fix_scan(find_scan(session, scan_id), session, provider, settings)
+) -> JobResponse:
+    scan = find_scan(session, scan_id)
+    return JobResponse.from_job(runner.submit(session, scan, provider, settings))
+
+
+@app.get("/jobs/{job_id}")
+def read_job(job_id: str, session: Session = Depends(get_session)) -> JobResponse:
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(404, f"No job with id {job_id}.")
+    return JobResponse.from_job(current_state(session, job))
 
 
 @app.get("/scan/{scan_id}/fixes")

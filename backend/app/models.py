@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from enum import StrEnum
 
 from pydantic import BaseModel, field_validator
 from sqlmodel import JSON, Column, Field, SQLModel, Text
@@ -56,6 +57,28 @@ class FixCache(SQLModel, table=True):
     draft: dict = Field(sa_column=Column(JSON, nullable=False))
 
 
+class JobStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class Job(SQLModel, table=True):
+    id: str = Field(primary_key=True)
+    scan_id: int = Field(index=True, foreign_key="scan.id")
+    status: str = JobStatus.QUEUED
+    done: int = 0
+    total: int
+    summary: dict | None = Field(default=None, sa_column=Column(JSON))
+    error: dict | None = Field(default=None, sa_column=Column(JSON))
+
+
+class Progress(BaseModel):
+    done: int
+    total: int
+
+
 class ViolationCount(BaseModel):
     rules: int
     elements: int
@@ -71,6 +94,26 @@ class FixSummary(BaseModel):
     total_tokens: int
     fixed_page_path: str
     warnings: list[str]
+
+
+class JobResponse(BaseModel):
+    job_id: str
+    scan_id: int
+    status: JobStatus
+    progress: Progress
+    summary: FixSummary | None
+    error: dict[str, str] | None
+
+    @classmethod
+    def from_job(cls, job: Job) -> "JobResponse":
+        return cls(
+            job_id=job.id,
+            scan_id=job.scan_id,
+            status=job.status,
+            progress=Progress(done=job.done, total=job.total),
+            summary=job.summary,
+            error=job.error,
+        )
 
 
 class ScanRequest(BaseModel):
