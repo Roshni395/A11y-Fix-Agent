@@ -1,21 +1,37 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { getScan, type Scan } from "../api";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { getScan, startFix, type Scan } from "../api";
 import ErrorMessage from "../components/ErrorMessage";
 import ImpactBadge from "../components/ImpactBadge";
+import MaxElementsInput from "../components/MaxElementsInput";
+import { count, parseMax } from "../lib/plural";
 import { groupByRule, totalElements } from "../lib/violations";
 
 export default function ScanPage() {
   const id = Number(useParams().scanId);
   const [scan, setScan] = useState<Scan>();
   const [error, setError] = useState("");
+  const [max, setMax] = useState("5");
+  const [starting, setStarting] = useState(false);
+  const navigate = useNavigate();
 
   useEffect(() => {
     getScan(id).then(setScan, (failure: Error) => setError(failure.message));
   }, [id]);
 
-  if (error) return <ErrorMessage message={error} />;
-  if (!scan) return <p>Loading…</p>;
+  if (!scan) return error ? <ErrorMessage message={error} /> : <p>Loading…</p>;
+
+  function startFixing() {
+    setStarting(true);
+    setError("");
+    startFix(id, parseMax(max)).then(
+      () => navigate(`/scan/${id}/fix`),
+      (failure: Error) => {
+        setError(failure.message);
+        setStarting(false);
+      },
+    );
+  }
 
   const rules = groupByRule(scan.violations);
   return (
@@ -30,12 +46,20 @@ export default function ScanPage() {
         </p>
       ))}
       <p>
-        {rules.length} rules failed on {totalElements(scan.violations)} elements. {scan.passes_count} rules passed.
+        {count(rules.length, "rule")} failed on {count(totalElements(scan.violations), "element")}.{" "}
+        {count(scan.passes_count, "rule")} passed.
       </p>
-      <div className="flex gap-3">
-        <Link to={`/scan/${id}/fix`} className="rounded bg-blue-700 px-4 py-2 text-white">
-          Fix with AI
-        </Link>
+      {error && <ErrorMessage message={error} />}
+      <div className="flex items-center gap-3">
+        <MaxElementsInput value={max} onChange={setMax} />
+        <button
+          type="button"
+          onClick={startFixing}
+          disabled={starting}
+          className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
+        >
+          {starting ? "Starting…" : "Fix with AI"}
+        </button>
         <Link to={`/scan/${id}/review`} className="rounded border border-slate-300 px-4 py-2">
           Review fixes
         </Link>
@@ -50,7 +74,7 @@ export default function ScanPage() {
               </a>
               <p className="text-sm text-slate-600">{rule.help}</p>
             </div>
-            <span className="text-sm tabular-nums">{rule.count} elements</span>
+            <span className="text-sm tabular-nums">{count(rule.count, "element")}</span>
           </li>
         ))}
       </ul>

@@ -54,7 +54,7 @@ export type FixSummary = {
 export type Job = {
   job_id: string;
   scan_id: number;
-  status: "queued" | "running" | "done" | "failed";
+  status: "queued" | "running" | "done" | "failed" | "cancelled";
   progress: { done: number; total: number };
   summary: FixSummary | null;
   error: { code: string; message: string } | null;
@@ -96,7 +96,9 @@ export function post<T>(path: string, body?: unknown): Promise<T> {
 export const assetUrl = (path: string) => `${BASE}${path}`;
 export const startScan = (url: string) => post<Scan>("/scan", { url });
 export const getScan = (id: number) => request<Scan>(`/scan/${id}`);
-export const startFix = (scanId: number) => post<Job>(`/scan/${scanId}/fix`);
+export const startFix = (scanId: number, maxElements: number | null = null) =>
+  post<Job>(`/scan/${scanId}/fix`, maxElements === null ? undefined : { max_elements: maxElements });
+export const cancelJob = (jobId: string) => post<Job>(`/jobs/${jobId}/cancel`);
 export const getJob = (jobId: string) => request<Job>(`/jobs/${jobId}`);
 export const getLatestJob = (scanId: number) => request<Job>(`/scan/${scanId}/job`);
 export const getFixes = (scanId: number) => request<Fix[]>(`/scan/${scanId}/fixes`);

@@ -101,6 +101,7 @@ class JobStatus(StrEnum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class Job(SQLModel, table=True):
@@ -167,6 +168,11 @@ class ClassificationCache(SQLModel, table=True):
     key: str = Field(primary_key=True)
     role: str
     visible_text: str
+
+
+class FixRequest(BaseModel):
+    # How many fixable elements to process; all of them when left out.
+    max_elements: int | None = Field(None, ge=1)
 
 
 class EditRequest(BaseModel):

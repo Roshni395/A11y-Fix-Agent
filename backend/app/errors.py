@@ -53,6 +53,11 @@ class JobRunning(ScanError):
     code = "job_running"
 
 
+class JobFinished(ScanError):
+    status_code = 409
+    code = "job_finished"
+
+
 class PageHTTPError(ScanError):
     status_code = 502
     code = "http_error"

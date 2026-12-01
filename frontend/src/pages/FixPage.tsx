@@ -1,10 +1,14 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import ErrorMessage from "../components/ErrorMessage";
+import MaxElementsInput from "../components/MaxElementsInput";
 import { useJob } from "../hooks/useJob";
+import { count, parseMax } from "../lib/plural";
 
 export default function FixPage() {
   const scanId = Number(useParams().scanId);
-  const { job, error, loaded, start, running } = useJob(scanId);
+  const { job, error, loaded, start, cancel, running } = useJob(scanId);
+  const [max, setMax] = useState("5");
 
   if (!loaded) return <p>Loading…</p>;
   const { done, total } = job?.progress ?? { done: 0, total: 0 };
@@ -22,7 +26,8 @@ export default function FixPage() {
             {job.status === "queued" && "Waiting to start…"}
             {job.status === "running" && "Fixing elements…"}
             {job.status === "done" && "Finished."}
-            {job.status === "failed" && "The job failed."} {done} of {total} elements.
+            {job.status === "failed" && "The job failed."}
+            {job.status === "cancelled" && "Cancelled."} {done} of {count(total, "element")}.
           </p>
           <div
             role="progressbar"
@@ -43,16 +48,22 @@ export default function FixPage() {
         </p>
       )}
 
-      <div className="flex gap-3">
+      <div className="flex items-center gap-3">
+        <MaxElementsInput value={max} onChange={setMax} />
         <button
           type="button"
-          onClick={start}
+          onClick={() => start(parseMax(max))}
           disabled={running}
           className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
         >
           {job ? "Run again" : "Start fixing"}
         </button>
-        {job?.status === "done" && (
+        {running && (
+          <button type="button" onClick={cancel} className="rounded border border-red-300 px-4 py-2 text-red-800">
+            Cancel
+          </button>
+        )}
+        {(job?.status === "done" || job?.status === "cancelled") && (
           <Link to={`/scan/${scanId}/review`} className="rounded border border-slate-300 px-4 py-2">
             Review fixes
           </Link>

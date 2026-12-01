@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, getJob, getLatestJob, startFix, type Job } from "../api";
+import { ApiError, cancelJob, getJob, getLatestJob, startFix, type Job } from "../api";
 
 const POLL_MS = 1000;
 const ACTIVE = ["queued", "running"];
@@ -30,10 +30,14 @@ export function useJob(scanId: number) {
     return () => window.clearTimeout(timer.current);
   }, [scanId, follow]);
 
-  const start = () => {
+  const start = (maxElements: number | null) => {
     setError("");
-    startFix(scanId).then(follow, (failure: Error) => setError(failure.message));
+    startFix(scanId, maxElements).then(follow, (failure: Error) => setError(failure.message));
   };
 
-  return { job, error, loaded, start, running: job !== undefined && ACTIVE.includes(job.status) };
+  const cancel = () => {
+    if (job) cancelJob(job.job_id).then(follow, (failure: Error) => setError(failure.message));
+  };
+
+  return { job, error, loaded, start, cancel, running: job !== undefined && ACTIVE.includes(job.status) };
 }

@@ -38,12 +38,21 @@ class _Unavailable(LLMProvider):
         raise LLMUnavailableError(self.reason)
 
 
+def elements_to_process(rule_ids: list[str], max_elements: int | None) -> int:
+    """Unsupported elements are only recorded; the limit applies to fixable ones."""
+    fixable = sum(rule_id in ALLOWED_ATTRIBUTES for rule_id in rule_ids)
+    skipped = 0 if max_elements is None else max(fixable - max_elements, 0)
+    return len(rule_ids) - skipped
+
+
 def fix_scan(
     scan: Scan,
     db: Session,
     provider: LLMProvider,
     settings: Settings,
     on_progress: Callable[[int], None] = lambda done: None,
+    max_elements: int | None = None,
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> FixSummary:
     timeout_ms = settings.scan_timeout_seconds * 1000
     with open_page(scan.url, settings) as page_session:
@@ -62,6 +71,7 @@ def fix_scan(
         tools = Tools(page_session, db, provider)
         applied: list[tuple[Fix, ElementHandle]] = []
         done = 0
+        remaining = max_elements
         for (rule_id, node), (element, problem) in zip(nodes, targets):
             fix = Fix(
                 scan_id=scan.id,
@@ -73,6 +83,11 @@ def fix_scan(
             )
             if rule_id not in ALLOWED_ATTRIBUTES:
                 fix.status, fix.reason = Status.NOT_SUPPORTED, ""
+            elif cancelled():
+                fix.status, fix.reason = Status.NOT_ATTEMPTED, "Cancelled."
+            elif remaining == 0:
+                fix.status = Status.NOT_ATTEMPTED
+                fix.reason = f"Beyond the limit of {max_elements} elements."
             elif element:
                 try:
                     _fix_element(fix, element, tools, settings)
@@ -88,6 +103,8 @@ def fix_scan(
             db.add(fix)
             db.commit()
             logger.info("Fix %s %s: %s", rule_id, fix.status, fix.reason or "ok")
+            if rule_id in ALLOWED_ATTRIBUTES and remaining:
+                remaining -= 1
             done += fix.status != Status.NOT_ATTEMPTED
             on_progress(done)
 
@@ -99,11 +116,14 @@ def fix_scan(
 
     fixes = db.exec(select(Fix).where(Fix.scan_id == scan.id)).all()
     stopped = None
-    if isinstance(tools.provider, _Unavailable):
+    total = elements_to_process([rule_id for rule_id, _ in nodes], max_elements)
+    if cancelled():
+        stopped = "Cancelled."
+    elif isinstance(tools.provider, _Unavailable):
         stopped = tools.provider.reason
         warnings.append(
-            f"{stopped} Stopped calling the model; {done} of {len(nodes)} elements "
-            "were done. Run again later to continue."
+            f"{stopped} Stopped calling the model; {done} of {total} "
+            f"element{'' if total == 1 else 's'} were done. Run again later to continue."
         )
     return FixSummary(
         scan_id=scan.id,
@@ -114,7 +134,7 @@ def fix_scan(
         total_tokens=sum(f.tokens for f in fixes),
         classification_cache_hits=sum(f.classification_cached for f in fixes),
         draft_cache_hits=sum(f.cached for f in fixes),
-        elements_total=len(nodes),
+        elements_total=total,
         elements_done=done,
         stopped_reason=stopped,
         fixed_page_path=fixed_path,

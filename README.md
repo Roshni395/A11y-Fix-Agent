@@ -34,6 +34,15 @@ Invoke-RestMethod http://127.0.0.1:8000/scan/1/fixes | ConvertTo-Json -Depth 5
 gives `status` (`queued`, `running`, `done` or `failed`), `progress` (`done` and `total`
 elements), the `summary` once done, and an `error` if the job failed.
 
+`POST /scan/{id}/fix` takes an optional body `{"max_elements": 5}`. Only the first 5 fixable
+elements are processed, images first. The other fixable ones are `not_attempted` with the
+reason "Beyond the limit", and elements of unsupported rules are still recorded. `progress`
+and `elements_total` count only what the limit lets through. Leave it out to process all.
+
+`POST /jobs/{job_id}/cancel` stops a job. A queued job is cancelled at once. A running one
+stops before its next element and finishes as `cancelled`: what was done is kept, and the
+rest is `not_attempted` with the reason "Cancelled.". A finished job returns `409`.
+
 Jobs run one at a time, with one model call at a time. Posting again for a scan that is
 already queued or running returns the same job. Stopping the server ends the current job,
 which is then reported as `failed` with the code `interrupted`. Run a single server

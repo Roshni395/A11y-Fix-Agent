@@ -1,12 +1,15 @@
 import type { Count, Fix, FixSummary } from "../api";
 import { reviewTally } from "../lib/fixes";
+import { count } from "../lib/plural";
 
-function Figure({ label, count }: { label: string; count: Count }) {
+function Figure({ label, figure }: { label: string; figure: Count }) {
   return (
     <div>
       <dt className="text-sm text-slate-600">{label}</dt>
-      <dd className="text-2xl font-semibold tabular-nums">{count.elements}</dd>
-      <dd className="text-xs text-slate-600">elements in {count.rules} rules</dd>
+      <dd className="text-2xl font-semibold tabular-nums">{figure.elements}</dd>
+      <dd className="text-xs text-slate-600">
+        {count(figure.elements, "element")} in {count(figure.rules, "rule")}
+      </dd>
     </div>
   );
 }
@@ -18,14 +21,14 @@ export default function Summary({ summary, fixes }: { summary?: FixSummary; fixe
       {summary && (
         <>
           <dl className="grid grid-cols-3 gap-4">
-            <Figure label="Before" count={summary.violations_before} />
-            <Figure label="After the agent run" count={summary.violations_after} />
+            <Figure label="Before" figure={summary.violations_before} />
+            <Figure label="After the agent run" figure={summary.violations_after} />
             <div>
               <dt className="text-sm text-slate-600">Fixed by the agent</dt>
               <dd className="text-2xl font-semibold tabular-nums">
                 {summary.violations_before.elements - summary.violations_after.elements}
               </dd>
-              <dd className="text-xs text-slate-600">{summary.total_tokens} tokens</dd>
+              <dd className="text-xs text-slate-600">{count(summary.total_tokens, "token")}</dd>
             </div>
           </dl>
           <p className="text-xs text-slate-600">

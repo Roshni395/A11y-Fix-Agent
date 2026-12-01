@@ -18,6 +18,7 @@ from app.llm.provider import get_provider
 from app.models import (
     EditRequest,
     Fix,
+    FixRequest,
     FixResponse,
     Job,
     JobResponse,
@@ -107,12 +108,15 @@ def read_scan(scan_id: int, session: Session = Depends(get_session)) -> ScanResp
 @app.post("/scan/{scan_id}/fix", status_code=202)
 def create_fix_job(
     scan_id: int,
+    request: FixRequest | None = None,
     settings: Settings = Depends(get_settings),
     session: Session = Depends(get_session),
     provider: LLMProvider = Depends(get_provider),
 ) -> JobResponse:
     scan = find_scan(session, scan_id)
-    return JobResponse.from_job(runner.submit(session, scan, provider, settings))
+    max_elements = request.max_elements if request else None
+    job = runner.submit(session, scan, provider, settings, max_elements)
+    return JobResponse.from_job(job)
 
 
 @app.get("/jobs/{job_id}")
@@ -121,6 +125,14 @@ def read_job(job_id: str, session: Session = Depends(get_session)) -> JobRespons
     if job is None:
         raise HTTPException(404, f"No job with id {job_id}.")
     return JobResponse.from_job(current_state(session, job))
+
+
+@app.post("/jobs/{job_id}/cancel")
+def cancel_job(job_id: str, session: Session = Depends(get_session)) -> JobResponse:
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(404, f"No job with id {job_id}.")
+    return JobResponse.from_job(runner.cancel(session, job))
 
 
 @app.get("/scan/{scan_id}/job")
