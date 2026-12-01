@@ -35,3 +35,10 @@ export const isDecorative = (fix: Fix) =>
   (fix.proposed_attributes["alt"] === "" || fix.proposed_attributes["aria-hidden"] === "true");
 
 export const canReview = (fix: Fix) => fix.proposed_attributes !== null;
+
+/** Decisions on fixes that have a proposal to decide on. */
+export function reviewTally(fixes: Fix[]) {
+  const tally = { pending: 0, approved: 0, edited: 0, rejected: 0 };
+  for (const fix of fixes.filter(canReview)) tally[fix.review_decision] += 1;
+  return tally;
+}

@@ -152,6 +152,20 @@ $scan | ConvertTo-Json -Depth 6
 Invoke-RestMethod "http://127.0.0.1:8000/scan/$($scan.scan_id)" | ConvertTo-Json -Depth 6
 ```
 
+## Dashboard
+
+React, Vite and Tailwind, in `frontend/`. Start the backend first, then:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. Scan a URL, start a fix job, then review each fix. Set
+`VITE_API_URL` if the backend is not on `http://127.0.0.1:8000`. Frontend tests:
+`npm test` in `frontend/`.
+
 ## Test
 
 ```powershell

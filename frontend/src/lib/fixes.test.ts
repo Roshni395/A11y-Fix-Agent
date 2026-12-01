@@ -1,5 +1,5 @@
 import type { Fix, Status } from "../api";
-import { availableFilters, countByStatus, filterFixes, isDecorative, proposedText, sortFixes } from "./fixes";
+import { availableFilters, countByStatus, filterFixes, isDecorative, proposedText, reviewTally, sortFixes } from "./fixes";
 
 const make = (id: number, status: Status, attributes: Fix["proposed_attributes"] = null): Fix => ({
   id,
@@ -48,4 +48,16 @@ test("reads the proposed text and spots decorative images", () => {
   expect(isDecorative(make(1, "verified", { alt: "" }))).toBe(true);
   expect(isDecorative(make(1, "verified", { alt: "A red flask" }))).toBe(false);
   expect(isDecorative(make(1, "failed"))).toBe(false);
+});
+
+test("tallies decisions only for fixes that can be reviewed", () => {
+  const decided = (fix: Fix, review_decision: Fix["review_decision"]): Fix => ({ ...fix, review_decision });
+  const tally = reviewTally([
+    decided(make(1, "verified", { alt: "a" }), "approved"),
+    decided(make(2, "needs_review", { alt: "b" }), "rejected"),
+    make(3, "verified", { alt: "c" }),
+    make(4, "not_supported"),
+  ]);
+
+  expect(tally).toEqual({ pending: 1, approved: 1, edited: 0, rejected: 1 });
 });

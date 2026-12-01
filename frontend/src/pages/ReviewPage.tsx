@@ -1,18 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getFixes, type Fix } from "../api";
+import { getFixes, getLatestJob, type Fix, type FixSummary } from "../api";
 import ErrorMessage from "../components/ErrorMessage";
 import FixCard from "../components/FixCard";
+import Summary from "../components/Summary";
 import { availableFilters, countByStatus, filterFixes, sortFixes, type Filter } from "../lib/fixes";
 
 export default function ReviewPage() {
   const scanId = Number(useParams().scanId);
   const [fixes, setFixes] = useState<Fix[]>();
   const [filter, setFilter] = useState<Filter>("all");
+  const [summary, setSummary] = useState<FixSummary>();
   const [error, setError] = useState("");
 
   useEffect(() => {
     getFixes(scanId).then(setFixes, (failure: Error) => setError(failure.message));
+    getLatestJob(scanId).then((job) => setSummary(job.summary ?? undefined), () => {});
   }, [scanId]);
 
   const sorted = useMemo(() => sortFixes(fixes ?? []), [fixes]);
@@ -33,6 +36,7 @@ export default function ReviewPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold">Review fixes for scan {scanId}</h1>
+      <Summary summary={summary} fixes={fixes} />
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by status">
         {availableFilters(fixes).map((name) => (
           <button
