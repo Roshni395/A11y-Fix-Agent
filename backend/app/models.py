@@ -33,6 +33,29 @@ class Scan(SQLModel, table=True):
     screenshot_path: str | None = None
 
 
+class Fix(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    scan_id: int = Field(index=True, foreign_key="scan.id")
+    rule_id: str
+    selector: str
+    role: str | None = None
+    original_html: str = Field(sa_column=Column(Text, nullable=False))
+    proposed_attributes: dict | None = Field(default=None, sa_column=Column(JSON))
+    confidence: float | None = None
+    reasoning: str = ""
+    status: str
+    # Why it is not verified, or how it came to be.
+    reason: str = ""
+    attempts: int = 0
+    tokens: int = 0
+    cached: bool = False
+
+
+class FixCache(SQLModel, table=True):
+    key: str = Field(primary_key=True)
+    draft: dict = Field(sa_column=Column(JSON, nullable=False))
+
+
 class ScanRequest(BaseModel):
     url: str
 

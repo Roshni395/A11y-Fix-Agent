@@ -1,0 +1,100 @@
+import pytest
+from pydantic import ValidationError
+from sqlmodel import Session
+
+from app.db import get_engine
+from app.fixer import cache
+from app.fixer.context import ElementContext
+from app.fixer.guardrails import check
+from app.fixer.schemas import FixDraft
+
+CONTEXT = ElementContext(
+    outer_html='<img src="bottle.jpg">',
+    figcaption="Steel water bottle, one litre",
+    surrounding_text="Steel water bottle, one litre",
+    nearest_heading="Kitchen",
+    page_title="Acme store",
+    file_name="bottle.jpg",
+)
+
+
+def draft(role="informative", confidence=0.9, **attributes):
+    return FixDraft(
+        role=role,
+        attributes=attributes,
+        confidence=confidence,
+        reasoning="Because.",
+    )
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "proposal"),
+    [
+        ("image-alt", draft(alt="A dented metal flask")),
+        ("image-alt", draft("decorative", alt="")),
+        ("image-alt", draft(alt="Acme bottle in Kitchen")),
+        ("role-img-alt", draft("decorative", aria_hidden="true")),
+        ("button-name", draft(None, aria_label="Search")),
+        ("html-has-lang", draft(None, lang="en-IN")),
+        ("document-title", draft(None, text="Kitchen - Acme store")),
+    ],
+)
+def test_accepts(rule_id, proposal):
+    assert check(rule_id, proposal, CONTEXT) == ""
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "proposal", "reason"),
+    [
+        ("image-alt", draft(alt="x" * 126), "limit is 125"),
+        ("image-alt", draft(alt="Image of a flask"), "must not start"),
+        ("image-alt", draft(alt="A picture of a flask"), "must not start"),
+        ("image-alt", draft(alt="Steel water bottle, one litre"), "repeats text"),
+        ("image-alt", draft(alt="Water bottle, one litre"), "repeats text"),
+        ("image-alt", draft(alt="Flask held by Priya Sharma"), "Priya, Sharma"),
+        ("image-alt", draft(alt="Priya Sharma with a flask"), "Priya, Sharma"),
+        ("image-alt", draft(alt=""), "non-empty"),
+        ("image-alt", draft("decorative", alt="Flask"), "decorative image needs"),
+        ("image-alt", draft(None, alt="Flask"), "role is required"),
+        ("image-alt", draft(title="Flask"), "may not be set"),
+        ("button-name", draft(None, aria_label="  "), "must not be empty"),
+        ("button-name", draft(None), "No attributes"),
+        ("html-has-lang", draft(None, lang="English"), "language tag"),
+    ],
+)
+def test_rejects(rule_id, proposal, reason):
+    assert reason in check(rule_id, proposal, CONTEXT)
+
+
+def test_text_seen_in_the_image_is_not_an_invented_name():
+    proposal = draft("text-image", alt="Grand Winter Sale")
+
+    assert check("image-alt", proposal, CONTEXT)
+    assert check("image-alt", proposal, CONTEXT, "GRAND WINTER SALE") == ""
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"attributes": {"onclick": "steal()"}, "confidence": 0.9, "reasoning": "x"},
+        {"attributes": {"alt": "a"}, "confidence": 1.5, "reasoning": "x"},
+        {"attributes": {"alt": "a"}, "confidence": 0.9, "reasoning": "x", "extra": 1},
+    ],
+)
+def test_output_schema_is_strict(answer):
+    with pytest.raises(ValidationError):
+        FixDraft.model_validate(answer)
+
+
+def test_cache_round_trip(tmp_path):
+    url = f"sqlite:///{(tmp_path / 'cache.db').as_posix()}"
+    proposal = draft(alt="A dented metal flask")
+    key = cache.cache_key("image-alt", CONTEXT)
+
+    with Session(get_engine(url)) as session:
+        assert cache.load(session, key) is None
+        cache.store(session, key, proposal)
+        assert cache.load(session, key) == proposal
+    get_engine(url).dispose()
+
+    assert key != cache.cache_key("role-img-alt", CONTEXT)
