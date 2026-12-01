@@ -9,6 +9,7 @@ from app.db import get_session
 from app.errors import ScanError
 from app.models import Scan, ScanRequest, ScanResponse
 from app.scanner import scan_page
+from app.snapshots import save_screenshot
 
 app = FastAPI(title="A11y Fix Agent")
 
@@ -54,6 +55,15 @@ def create_scan(
         final_url=result.final_url,
         warnings=result.warnings,
         violations=[v.model_dump() for v in result.violations],
+        incomplete=[v.model_dump() for v in result.incomplete],
+        passes_count=result.passes_count,
+        axe_version=result.axe_version,
+        page_html=result.page_html,
+        screenshot_path=(
+            save_screenshot(result.screenshot, settings.data_dir)
+            if result.screenshot
+            else None
+        ),
     )
     session.add(scan)
     session.commit()

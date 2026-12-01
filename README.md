@@ -4,7 +4,7 @@ Audits websites for WCAG accessibility violations. Fixing them with an AI agent 
 
 The current version is the audit core: it loads a page in headless Chromium, runs
 [axe-core](https://github.com/dequelabs/axe-core) with the WCAG 2.0, 2.1 and 2.2 A/AA
-rules, and stores the violations in SQLite.
+rules, and stores the results in SQLite with a snapshot of the page.
 
 ## Setup (Windows PowerShell, Python 3.11+)
 
@@ -62,9 +62,24 @@ Invoke-RestMethod "http://127.0.0.1:8000/scan/$($scan.scan_id)" | ConvertTo-Json
         { "selector": "img", "html": "<img src=\"a.png\">", "failure_summary": "..." }
       ]
     }
-  ]
+  ],
+  "incomplete": [],
+  "passes_count": 24,
+  "axe_version": "4.14.1",
+  "screenshot_path": "data/snapshots/3f2a....png"
 }
 ```
+
+- `incomplete` lists checks axe could not decide, which need manual review. It has the same
+  shape as `violations`.
+- `passes_count` is the number of rules that passed, not the number of elements.
+- `screenshot_path` is a full-page PNG, relative to the project root. It is `null` if the
+  capture failed, with the reason in `warnings`.
+- The page HTML is stored in the `page_html` database column and is not returned by the API.
+  It does not include the contents of iframes.
+
+A database created before these fields existed has no columns for them. Delete `a11y.db`
+and it is recreated on the next request.
 
 In `selector`, ` >>> ` marks a step into an iframe or shadow root.
 
@@ -89,6 +104,7 @@ Errors have the form `{"error": {"code": "...", "message": "..."}}`:
 | Variable | Default | |
 |----------|---------|--|
 | `DATABASE_URL` | `sqlite:///./a11y.db` | |
+| `DATA_DIR` | `data` | Screenshots are saved in its `snapshots` folder |
 | `SCAN_TIMEOUT_SECONDS` | `30` | Applies to page load and, separately, to the audit |
 | `NETWORK_IDLE_TIMEOUT_SECONDS` | `10` | After this the page is scanned anyway, with a warning |
 | `ALLOW_PRIVATE_URLS` | `false` | Turns off the private address block. Local development only |

@@ -27,7 +27,12 @@ WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 RUN_AXE = f"""async (tags) => {{
 {AXE_SOURCE}
 ;const result = await window.axe.run(document, {{ runOnly: {{ type: "tag", values: tags }} }});
-return result.violations;
+return {{
+  violations: result.violations,
+  incomplete: result.incomplete,
+  passes_count: result.passes.length,
+  axe_version: result.testEngine.version,
+}};
 }}"""
 
 # Stop WebRTC and QUIC from sending traffic around the proxy.
@@ -48,6 +53,11 @@ CHALLENGE_TITLES = (
 class ScanResult:
     final_url: str
     violations: list[Violation]
+    incomplete: list[Violation]
+    passes_count: int
+    axe_version: str
+    page_html: str
+    screenshot: bytes | None
     warnings: list[str]
 
 
@@ -115,12 +125,28 @@ def _scan(page: Page, url: str, settings: Settings, proxy: FilteringProxy) -> Sc
         )
 
     check_destination()
-    violations = _run_axe(page, timeout_ms)
+    page_html = page.content()
+    axe = _run_axe(page, timeout_ms)
+    # Taken after the audit because a full-page capture resizes the viewport.
+    screenshot = None
+    try:
+        screenshot = page.screenshot(full_page=True, type="png", timeout=timeout_ms)
+    except Error as error:
+        warnings.append(f"Screenshot failed: {error.message.splitlines()[0]}")
     if blocked := proxy.blocked_hosts():
         warnings.append(
             f"Blocked requests to private network addresses: {', '.join(blocked)}"
         )
-    return ScanResult(page.url, violations, warnings)
+    return ScanResult(
+        final_url=page.url,
+        violations=to_violations(axe["violations"]),
+        incomplete=to_violations(axe["incomplete"]),
+        passes_count=axe["passes_count"],
+        axe_version=axe["axe_version"],
+        page_html=page_html,
+        screenshot=screenshot,
+        warnings=warnings,
+    )
 
 
 def _navigation_error(error: Error) -> ScanError:
@@ -143,10 +169,10 @@ def _check_response(response: Response | None, title: str) -> None:
         raise PageHTTPError(f"The page returned HTTP {status}.")
 
 
-def _run_axe(page: Page, timeout_ms: float) -> list[Violation]:
+def _run_axe(page: Page, timeout_ms: float) -> dict:
     for frame in page.frames[1:]:
         # A frame can detach while we are injecting into it.
         with suppress(Error):
             frame.evaluate(AXE_SOURCE)
     handle = page.wait_for_function(RUN_AXE, arg=WCAG_TAGS, timeout=timeout_ms)
-    return to_violations(handle.json_value())
+    return handle.json_value()

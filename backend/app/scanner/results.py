@@ -8,6 +8,14 @@ def _selector(target: list) -> str:
     )
 
 
+def _failure_summary(node: dict) -> str:
+    # Incomplete results may have no summary; the reasons are in the checks.
+    if summary := node.get("failureSummary"):
+        return summary
+    checks = [*node.get("any", []), *node.get("all", []), *node.get("none", [])]
+    return "; ".join(check["message"] for check in checks)
+
+
 def to_violations(raw: list[dict]) -> list[Violation]:
     return [
         Violation(
@@ -20,7 +28,7 @@ def to_violations(raw: list[dict]) -> list[Violation]:
                 ViolationNode(
                     selector=_selector(node["target"]),
                     html=node["html"],
-                    failure_summary=node.get("failureSummary", ""),
+                    failure_summary=_failure_summary(node),
                 )
                 for node in item["nodes"]
             ],

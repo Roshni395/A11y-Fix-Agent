@@ -37,7 +37,9 @@ def settings():
 @pytest.fixture
 def client(tmp_path, settings):
     database_url = f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
-    test_settings = settings.model_copy(update={"database_url": database_url})
+    test_settings = settings.model_copy(
+        update={"database_url": database_url, "data_dir": str(tmp_path / "data")}
+    )
     app.dependency_overrides[get_settings] = lambda: test_settings
     yield TestClient(app)
     app.dependency_overrides.clear()

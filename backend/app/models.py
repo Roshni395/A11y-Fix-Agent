@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from pydantic import BaseModel, field_validator
-from sqlmodel import JSON, Column, Field, SQLModel
+from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
 class ViolationNode(BaseModel):
@@ -26,6 +26,11 @@ class Scan(SQLModel, table=True):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     warnings: list[str] = Field(sa_column=Column(JSON, nullable=False))
     violations: list[dict] = Field(sa_column=Column(JSON, nullable=False))
+    incomplete: list[dict] = Field(sa_column=Column(JSON, nullable=False))
+    passes_count: int
+    axe_version: str
+    page_html: str = Field(sa_column=Column(Text, nullable=False))
+    screenshot_path: str | None = None
 
 
 class ScanRequest(BaseModel):
@@ -39,6 +44,10 @@ class ScanResponse(BaseModel):
     created_at: datetime
     warnings: list[str]
     violations: list[Violation]
+    incomplete: list[Violation]
+    passes_count: int
+    axe_version: str
+    screenshot_path: str | None
 
     # SQLite drops the timezone; every stored value is UTC.
     @field_validator("created_at")
@@ -48,4 +57,4 @@ class ScanResponse(BaseModel):
 
     @classmethod
     def from_scan(cls, scan: Scan) -> "ScanResponse":
-        return cls(scan_id=scan.id, **scan.model_dump(exclude={"id"}))
+        return cls(scan_id=scan.id, **scan.model_dump(exclude={"id", "page_html"}))
