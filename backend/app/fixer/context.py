@@ -42,6 +42,9 @@ DESCRIBE = """(element) => {
     outer_html: root ? element.cloneNode(false).outerHTML : element.outerHTML,
     parent_interactive: parent ? parent.outerHTML : "",
     parent_text: parent ? clean(parent.innerText) : "",
+    parent_named: Boolean(parent && (clean(parent.innerText) ||
+      clean(parent.getAttribute("aria-label")) || parent.getAttribute("aria-labelledby") ||
+      clean(parent.title))),
     nearest_heading: heading,
     figcaption: clean(element.closest("figure")?.querySelector("figcaption")?.innerText),
     surrounding_text: surrounding.slice(0, root ? 600 : 300),
@@ -74,10 +77,13 @@ class ElementContext:
     source_bytes: bytes | None = field(default=None, repr=False)
     # A blank 1x1 stand-in, which many different images can share.
     placeholder: bool = False
+    # The link or button around the element already has a name of its own.
+    parent_named: bool = False
 
     def text_fields(self) -> dict[str, str]:
         values = asdict(self)
-        del values["image"], values["source_bytes"], values["placeholder"]
+        for name in ("image", "source_bytes", "placeholder", "parent_named"):
+            del values[name]
         return {name: value for name, value in values.items() if value}
 
     def content_hash(self) -> str:

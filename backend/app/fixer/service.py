@@ -170,7 +170,7 @@ def _fix_element(fix: Fix, element: ElementHandle, tools: Tools) -> None:
         fix.proposed_attributes = draft.attributes.to_dom()
         fix.confidence = draft.confidence
         fix.reasoning = " ".join(draft.reasoning.split())
-        if not fix.cached and fix.status != Status.FAILED:
+        if not (fix.cached or state.get("shortcut")) and fix.status != Status.FAILED:
             key = cache.draft_key(fix.rule_id, state["context"])
             cache.store_draft(tools.db, key, draft)
 
