@@ -8,11 +8,12 @@ rules, and stores the violations in SQLite.
 
 ## Setup (Windows PowerShell, Python 3.11+)
 
-Run all commands from the project root.
+Run all commands from the project root. `requirements.txt` holds what the server needs;
+`requirements-dev.txt` adds the test tools. To only run the server, install the former.
 
 ```powershell
 py -3.13 -m venv venv
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\venv\Scripts\python.exe -m playwright install chromium
 Copy-Item .env.example .env
 ```
