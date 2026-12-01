@@ -1,5 +1,7 @@
 import { Link, Route, Routes } from "react-router-dom";
+import FixPage from "./pages/FixPage";
 import HomePage from "./pages/HomePage";
+import ReviewPage from "./pages/ReviewPage";
 import ScanPage from "./pages/ScanPage";
 
 export default function App() {
@@ -16,6 +18,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/scan/:scanId" element={<ScanPage />} />
+          <Route path="/scan/:scanId/fix" element={<FixPage />} />
+          <Route path="/scan/:scanId/review" element={<ReviewPage />} />
         </Routes>
       </main>
     </div>

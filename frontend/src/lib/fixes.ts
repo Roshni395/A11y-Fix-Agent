@@ -1,0 +1,37 @@
+import type { Fix, Status } from "../api";
+
+// The order a reviewer should meet them in.
+const STATUS_ORDER: Status[] = ["needs_review", "failed", "verified", "not_attempted", "not_supported"];
+
+export type Filter = Status | "all";
+
+export const sortFixes = (fixes: Fix[]) =>
+  [...fixes].sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || a.id - b.id);
+
+export const filterFixes = (fixes: Fix[], filter: Filter) =>
+  filter === "all" ? fixes : fixes.filter((fix) => fix.status === filter);
+
+export function countByStatus(fixes: Fix[]) {
+  const counts: Record<string, number> = { all: fixes.length };
+  for (const fix of fixes) counts[fix.status] = (counts[fix.status] ?? 0) + 1;
+  return counts;
+}
+
+export const availableFilters = (fixes: Fix[]): Filter[] => [
+  "all",
+  ...STATUS_ORDER.filter((status) => fixes.some((fix) => fix.status === status)),
+];
+
+/** The text a person reads and edits: the one value the agent proposed. */
+export function proposedText(fix: Fix): string {
+  const attributes = fix.proposed_attributes;
+  if (!attributes) return "";
+  if (attributes["aria-hidden"] === "true") return "";
+  return Object.values(attributes)[0] ?? "";
+}
+
+export const isDecorative = (fix: Fix) =>
+  fix.proposed_attributes !== null &&
+  (fix.proposed_attributes["alt"] === "" || fix.proposed_attributes["aria-hidden"] === "true");
+
+export const canReview = (fix: Fix) => fix.proposed_attributes !== null;

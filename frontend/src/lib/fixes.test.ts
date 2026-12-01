@@ -1,0 +1,51 @@
+import type { Fix, Status } from "../api";
+import { availableFilters, countByStatus, filterFixes, isDecorative, proposedText, sortFixes } from "./fixes";
+
+const make = (id: number, status: Status, attributes: Fix["proposed_attributes"] = null): Fix => ({
+  id,
+  scan_id: 1,
+  rule_id: "image-alt",
+  selector: "img",
+  role: null,
+  original_html: "<img>",
+  proposed_attributes: attributes,
+  confidence: null,
+  reasoning: "",
+  status,
+  reason: "",
+  screenshot_url: null,
+  review_decision: "pending",
+  edited_text: null,
+  reviewed_at: null,
+});
+
+const fixes = [
+  make(1, "verified"),
+  make(2, "not_supported"),
+  make(3, "needs_review"),
+  make(4, "failed"),
+  make(5, "needs_review"),
+];
+
+test("needs_review comes first, then failures, in id order", () => {
+  expect(sortFixes(fixes).map((fix) => fix.id)).toEqual([3, 5, 4, 1, 2]);
+  expect(fixes[0].id).toBe(1);
+});
+
+test("filters by status", () => {
+  expect(filterFixes(fixes, "needs_review").map((fix) => fix.id)).toEqual([3, 5]);
+  expect(filterFixes(fixes, "all")).toHaveLength(5);
+});
+
+test("counts and filter chips follow the statuses present", () => {
+  expect(countByStatus(fixes)).toMatchObject({ all: 5, needs_review: 2, verified: 1 });
+  expect(availableFilters(fixes)).toEqual(["all", "needs_review", "failed", "verified", "not_supported"]);
+});
+
+test("reads the proposed text and spots decorative images", () => {
+  expect(proposedText(make(1, "verified", { alt: "A red flask" }))).toBe("A red flask");
+  expect(proposedText(make(1, "verified", { "aria-hidden": "true" }))).toBe("");
+  expect(isDecorative(make(1, "verified", { alt: "" }))).toBe(true);
+  expect(isDecorative(make(1, "verified", { alt: "A red flask" }))).toBe(false);
+  expect(isDecorative(make(1, "failed"))).toBe(false);
+});

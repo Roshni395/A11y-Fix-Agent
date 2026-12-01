@@ -19,6 +19,47 @@ export type Scan = {
   passes_count: number;
 };
 
+export type Status = "verified" | "needs_review" | "failed" | "not_supported" | "not_attempted";
+export type Decision = "pending" | "approved" | "edited" | "rejected";
+
+export type Fix = {
+  id: number;
+  scan_id: number;
+  rule_id: string;
+  selector: string;
+  role: string | null;
+  original_html: string;
+  proposed_attributes: Record<string, string> | null;
+  confidence: number | null;
+  reasoning: string;
+  status: Status;
+  reason: string;
+  screenshot_url: string | null;
+  review_decision: Decision;
+  edited_text: string | null;
+  reviewed_at: string | null;
+};
+
+export type Count = { rules: number; elements: number };
+export type FixSummary = {
+  statuses: Record<Status, number>;
+  violations_before: Count;
+  violations_after: Count;
+  total_tokens: number;
+  elements_total: number;
+  elements_done: number;
+  stopped_reason: string | null;
+  warnings: string[];
+};
+export type Job = {
+  job_id: string;
+  scan_id: number;
+  status: "queued" | "running" | "done" | "failed";
+  progress: { done: number; total: number };
+  summary: FixSummary | null;
+  error: { code: string; message: string } | null;
+};
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -55,3 +96,10 @@ export function post<T>(path: string, body?: unknown): Promise<T> {
 export const assetUrl = (path: string) => `${BASE}${path}`;
 export const startScan = (url: string) => post<Scan>("/scan", { url });
 export const getScan = (id: number) => request<Scan>(`/scan/${id}`);
+export const startFix = (scanId: number) => post<Job>(`/scan/${scanId}/fix`);
+export const getJob = (jobId: string) => request<Job>(`/jobs/${jobId}`);
+export const getLatestJob = (scanId: number) => request<Job>(`/scan/${scanId}/job`);
+export const getFixes = (scanId: number) => request<Fix[]>(`/scan/${scanId}/fixes`);
+export const approveFix = (id: number) => post<Fix>(`/fixes/${id}/approve`);
+export const rejectFix = (id: number) => post<Fix>(`/fixes/${id}/reject`);
+export const editFix = (id: number, text: string) => post<Fix>(`/fixes/${id}/edit`, { text });
