@@ -50,10 +50,10 @@ The loop in [`backend/app/fixer/graph.py`](backend/app/fixer/graph.py):
 ```mermaid
 flowchart TD
     start([element]) --> gather[gather context]
-    gather --> lookup{lookup: cached draft?}
+    gather --> lookup{lookup both caches: cached draft?}
     lookup -- yes --> review
-    lookup -- "no, image rule" --> classify[classify image role]
-    lookup -- "no, other rule" --> draft
+    lookup -- "no, image rule, role unknown" --> classify[classify image role]
+    lookup -- "no, other rule or role cached" --> draft
     classify -- role --> draft[draft fix]
     classify -- unreadable answer --> classify
     draft -- answer --> review[review: guardrails and confidence]
@@ -75,8 +75,13 @@ through `classify` first.
 - Each element gets one attempt and up to two retries, with the rejection reason passed back.
 - Only the attributes above can be written, because page content is untrusted input to
   the model.
-- Answers are cached by element (or image bytes), rule and surrounding context. Delete the
-  `fixcache` table after changing prompts or models.
+- Two caches. An image's **role** and visible text are keyed by the image bytes only, so
+  the same image is classified once. A **drafted fix** is keyed by element or image, rule
+  and surrounding context. The summary reports `classification_cache_hits` and
+  `draft_cache_hits`.
+- A role depends partly on where an image is used. A reused role is therefore given to the
+  model as a hint that it may override.
+- Delete the `fixcache` and `classificationcache` tables after changing prompts or models.
 - `violations_before` and `violations_after` are measured on the reopened page, which may
   differ from the stored scan.
 - The fixed HTML is saved beside the screenshot as `*.fixed.html`. It does not include

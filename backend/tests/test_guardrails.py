@@ -89,12 +89,21 @@ def test_output_schema_is_strict(answer):
 def test_cache_round_trip(tmp_path):
     url = f"sqlite:///{(tmp_path / 'cache.db').as_posix()}"
     proposal = draft(alt="A dented metal flask")
-    key = cache.cache_key("image-alt", CONTEXT)
+    key = cache.draft_key("image-alt", CONTEXT)
 
     with Session(get_engine(url)) as session:
-        assert cache.load(session, key) is None
-        cache.store(session, key, proposal)
-        assert cache.load(session, key) == proposal
+        assert cache.load_draft(session, key) is None
+        cache.store_draft(session, key, proposal)
+        assert cache.load_draft(session, key) == proposal
     get_engine(url).dispose()
 
-    assert key != cache.cache_key("role-img-alt", CONTEXT)
+    assert key != cache.draft_key("role-img-alt", CONTEXT)
+
+
+def test_no_role_is_cached_without_identifying_bytes():
+    photo = ElementContext(outer_html="<img>", source_bytes=b"photo")
+    blank = ElementContext(outer_html="<img>", source_bytes=b"blank", placeholder=True)
+
+    assert cache.classification_key(photo)
+    assert cache.classification_key(blank) is None
+    assert cache.classification_key(CONTEXT) is None

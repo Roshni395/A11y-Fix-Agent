@@ -49,7 +49,9 @@ class Fix(SQLModel, table=True):
     reason: str = ""
     attempts: int = 0
     tokens: int = 0
+    # Whether the draft, and the image role, came from the cache.
     cached: bool = False
+    classification_cached: bool = False
 
 
 class FixCache(SQLModel, table=True):
@@ -92,6 +94,8 @@ class FixSummary(BaseModel):
     violations_before: ViolationCount
     violations_after: ViolationCount
     total_tokens: int
+    classification_cache_hits: int
+    draft_cache_hits: int
     fixed_page_path: str
     warnings: list[str]
 
@@ -114,6 +118,13 @@ class JobResponse(BaseModel):
             summary=job.summary,
             error=job.error,
         )
+
+
+class ClassificationCache(SQLModel, table=True):
+    # Hash of the image file, so the same image is classified once.
+    key: str = Field(primary_key=True)
+    role: str
+    visible_text: str
 
 
 class ScanRequest(BaseModel):

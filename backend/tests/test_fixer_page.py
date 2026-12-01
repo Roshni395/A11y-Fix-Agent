@@ -18,7 +18,7 @@ def test_context_describes_an_image(session):
     assert context.nearest_heading == "Kitchen"
     assert "Steel water bottle" in context.surrounding_text
     assert context.image.startswith(b"\x89PNG")
-    assert context.source_bytes.startswith(b"GIF")
+    assert context.source_bytes.startswith(b"<svg")
     assert context.file_name == ""
 
 

@@ -38,6 +38,7 @@ DESCRIBE = """(element) => {
 
   const source = element.currentSrc || element.src || "";
   return {
+    placeholder: element.naturalWidth <= 1 && element.naturalHeight <= 1,
     outer_html: root ? element.cloneNode(false).outerHTML : element.outerHTML,
     parent_interactive: parent ? parent.outerHTML : "",
     parent_text: parent ? clean(parent.innerText) : "",
@@ -71,10 +72,12 @@ class ElementContext:
     page_title: str = ""
     image: bytes | None = field(default=None, repr=False)
     source_bytes: bytes | None = field(default=None, repr=False)
+    # A blank 1x1 stand-in, which many different images can share.
+    placeholder: bool = False
 
     def text_fields(self) -> dict[str, str]:
         values = asdict(self)
-        del values["image"], values["source_bytes"]
+        del values["image"], values["source_bytes"], values["placeholder"]
         return {name: value for name, value in values.items() if value}
 
     def content_hash(self) -> str:
@@ -90,6 +93,9 @@ class ElementContext:
 def gather_context(
     session: PageSession, element: ElementHandle, rule_id: str
 ) -> ElementContext:
+    # Lazy images only get their real source once they are on screen.
+    if rule_id in VISUAL_RULES:
+        _bring_into_view(element)
     found = element.evaluate(DESCRIBE)
     source = found.pop("source")
     is_data = source.startswith("data:")
@@ -118,13 +124,16 @@ def _source_bytes(session: PageSession, source: str) -> bytes | None:
     return None
 
 
-def _picture(element: ElementHandle, source_bytes: bytes | None) -> bytes | None:
+def _bring_into_view(element: ElementHandle) -> None:
     with suppress(Error):
         element.scroll_into_view_if_needed(timeout=SHORT_TIMEOUT_MS)
     with suppress(Error):
         element.owner_frame().wait_for_function(
             "e => e.complete !== false", arg=element, timeout=SHORT_TIMEOUT_MS
         )
+
+
+def _picture(element: ElementHandle, source_bytes: bytes | None) -> bytes | None:
     with suppress(Error):
         if not element.evaluate(IS_COVERED):
             return element.screenshot(type="png", timeout=SHORT_TIMEOUT_MS)

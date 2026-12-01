@@ -236,3 +236,37 @@ def test_unknown_scan(client):
 
     assert client.post("/scan/999/fix").status_code == 404
     assert client.get("/scan/999/fixes").status_code == 404
+
+
+def scan_page_named(client, fixture_url, name):
+    response = client.post("/scan", json={"url": f"{fixture_url}/{name}.html"})
+    assert response.status_code == 201, response.text
+    return response.json()["scan_id"]
+
+
+def test_same_image_elsewhere_reuses_the_role_but_not_the_draft(client, fixture_url):
+    first_id = scan_page_named(client, fixture_url, "same_image_a")
+    second_id = scan_page_named(client, fixture_url, "same_image_b")
+    first, _ = run(client, first_id, FakeProvider(answer))
+    provider = FakeProvider(answer)
+
+    summary, fixes = run(client, second_id, provider)
+
+    assert (first["classification_cache_hits"], first["draft_cache_hits"]) == (0, 0)
+    assert (summary["classification_cache_hits"], summary["draft_cache_hits"]) == (1, 0)
+    assert [call.schema for call in provider.calls] != [Classification]
+    assert len(provider.calls) == 1
+    assert "An identical image was classified as informative" in provider.calls[0].prompt
+    photo = by_selector(fixes, "#photo")
+    assert (photo["classification_cached"], photo["cached"]) == (True, False)
+    assert photo["status"] == "verified"
+
+
+def test_rerun_hits_both_caches(client, scan_id):
+    run(client, scan_id, FakeProvider(answer))
+
+    summary, fixes = run(client, scan_id, FakeProvider(answer))
+
+    images = [f for f in fixes if f["rule_id"] == "image-alt"]
+    assert summary["classification_cache_hits"] == len(images) == 2
+    assert summary["draft_cache_hits"] == sum(f["cached"] for f in fixes) > len(images)

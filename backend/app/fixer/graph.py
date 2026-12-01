@@ -1,6 +1,6 @@
 """The loop for one element:
 
-gather -> cached? -> classify (images) -> draft -> review -> apply and check
+gather -> lookup caches -> classify (images) -> draft -> review -> apply and check
 A rejected answer is redrafted with the reason, up to MAX_ATTEMPTS attempts.
 """
 
@@ -32,6 +32,7 @@ class State(TypedDict, total=False):
     classification: Classification
     draft: FixDraft
     cached: bool
+    classification_cached: bool
     retry: bool
     feedback: str
     attempts: int
@@ -87,13 +88,22 @@ def build_graph(tools: Tools):
         return {"context": context}
 
     def lookup(state: State) -> State:
-        key = cache.cache_key(state["rule_id"], state["context"])
-        draft = cache.load(tools.db, key)
-        return {"draft": draft, "cached": True} if draft else {"cached": False}
+        update: State = {"cached": False, "classification_cached": False}
+        key = cache.draft_key(state["rule_id"], state["context"])
+        if draft := cache.load_draft(tools.db, key):
+            update |= {"draft": draft, "cached": True}
+        # Loaded even with a cached draft: review needs the text seen in the image.
+        if state["rule_id"] in IMAGE_RULES:
+            if found := cache.load_classification(tools.db, state["context"]):
+                update |= {"classification": found, "classification_cached": True}
+        return update
 
     def classify(state: State) -> State:
         prompt = prompts.classify_prompt(state["context"])
-        return ask(state, prompt, Classification, "classification")
+        update = ask(state, prompt, Classification, "classification")
+        if found := update.get("classification"):
+            cache.store_classification(tools.db, state["context"], found)
+        return update
 
     def draft(state: State) -> State:
         prompt = prompts.draft_prompt(
@@ -101,6 +111,7 @@ def build_graph(tools: Tools):
             state["context"],
             state.get("classification"),
             state.get("feedback", ""),
+            state.get("classification_cached", False),
         )
         update = ask(state, prompt, FixDraft, "draft")
         if "draft" in update:

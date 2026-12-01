@@ -64,6 +64,7 @@ def draft_prompt(
     context: ElementContext,
     classification: Classification | None,
     feedback: str,
+    reused_role: bool = False,
 ) -> str:
     allowed = ", ".join(
         sorted(name.replace("-", "_") for name in ALLOWED_ATTRIBUTES[rule_id])
@@ -73,11 +74,17 @@ def draft_prompt(
         f"{TASKS[rule_id]} Allowed attributes: {allowed}. Leave all others null.",
     ]
     if rule_id in IMAGE_RULES and classification:
+        found = (
+            f"An identical image was classified as {classification.role} elsewhere. "
+            "Its context here may differ, so use another role if that fits better."
+            if reused_role
+            else f"This image was classified as {classification.role}: "
+            f"{classification.reasoning}"
+        )
         parts += [
             ROLES,
-            f"This image was classified as {classification.role}: "
-            f"{classification.reasoning}\nText seen in it: "
-            f"{classification.visible_text or 'none'}\nReturn the role you used.",
+            f"{found}\nText seen in it: {classification.visible_text or 'none'}\n"
+            "Return the role you used.",
         ]
     else:
         parts.append("Return role as null.")

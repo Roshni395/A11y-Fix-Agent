@@ -100,6 +100,8 @@ def fix_scan(
         violations_before=_count(before),
         violations_after=_count(after),
         total_tokens=sum(f.tokens for f in fixes),
+        classification_cache_hits=sum(f.classification_cached for f in fixes),
+        draft_cache_hits=sum(f.cached for f in fixes),
         fixed_page_path=fixed_path,
         warnings=warnings,
     )
@@ -150,14 +152,15 @@ def _fix_element(fix: Fix, element: ElementHandle, tools: Tools) -> None:
     fix.attempts = state.get("attempts", 0)
     fix.tokens = state.get("tokens", 0)
     fix.cached = state.get("cached", False)
+    fix.classification_cached = state.get("classification_cached", False)
     if draft:
         fix.role = draft.role
         fix.proposed_attributes = draft.attributes.to_dom()
         fix.confidence = draft.confidence
         fix.reasoning = " ".join(draft.reasoning.split())
         if not fix.cached and fix.status != Status.FAILED:
-            key = cache.cache_key(fix.rule_id, state["context"])
-            cache.store(tools.db, key, draft)
+            key = cache.draft_key(fix.rule_id, state["context"])
+            cache.store_draft(tools.db, key, draft)
 
 
 def _recheck(applied: list[tuple[Fix, ElementHandle]]) -> None:
