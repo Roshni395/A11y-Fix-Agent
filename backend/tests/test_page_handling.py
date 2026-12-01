@@ -9,7 +9,7 @@ from playwright.sync_api import Error
 
 from app.errors import PageBlocked, PageUnreachable, TLSError
 from app.scanner import scan_page
-from app.scanner.browser import _navigation_error
+from app.scanner.session import _navigation_error
 
 LONG_TEXT = "<p>An article about how sites check whether you are human.</p>" * 40
 

@@ -13,6 +13,7 @@ from app.llm.base import (
     LLMProvider,
     LLMQuotaError,
     LLMResponse,
+    image_type,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,7 +45,8 @@ class GeminiProvider(LLMProvider):
     ) -> LLMResponse:
         contents: list = [prompt]
         if image:
-            contents.append(types.Part.from_bytes(data=image, mime_type="image/png"))
+            mime_type = image_type(image) or "image/png"
+            contents.append(types.Part.from_bytes(data=image, mime_type=mime_type))
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
             response_json_schema=schema.model_json_schema(),

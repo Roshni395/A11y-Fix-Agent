@@ -26,9 +26,22 @@ class LLMQuotaError(LLMError):
     """Still rate limited after backing off. Further calls would fail too."""
 
 
+def image_type(data: bytes) -> str | None:
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 class LLMProvider(ABC):
     @abstractmethod
     def generate(
         self, prompt: str, schema: type[BaseModel], image: bytes | None = None
     ) -> LLMResponse:
-        """Return the model's JSON answer validated against schema. image is PNG."""
+        """Return the model's JSON answer validated against schema.
+
+        image may be PNG, JPEG or WebP.
+        """
