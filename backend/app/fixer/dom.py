@@ -10,6 +10,9 @@ from app.scanner.axe import FRAME_TIMEOUT_MS, INJECT_AXE
 # Attributes that say which element this is, as opposed to how it looks.
 IDENTITY_ATTRIBUTES = ("src", "href", "name", "type", "role", "id")
 
+# Rules a fix must also satisfy: html-has-lang alone accepts any made-up code.
+ALSO_CHECK = {"html-has-lang": ["html-lang-valid"]}
+
 CHECK_RULES = """async ([element, rules]) => {
   const context = element === document.documentElement ? document : element;
   const result = await window.axe.run(context, {
@@ -93,7 +96,7 @@ def apply_fix(element: ElementHandle, attributes: dict[str, str]) -> Callable[[]
 
 def check_element(element: ElementHandle, rule_id: str) -> str:
     """Return why the element still fails the rule, or "" if it passes."""
-    failure = _check(element, [rule_id])
+    failure = _check(element, [rule_id, *ALSO_CHECK.get(rule_id, [])])
     if failure or rule_id not in ("image-alt", "role-img-alt"):
         return failure
     # An image's text may be the only name of the link or button around it.

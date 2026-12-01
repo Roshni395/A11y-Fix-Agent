@@ -4,7 +4,7 @@ import pytest
 from google.genai import errors
 from pydantic import BaseModel
 
-from app.llm.base import LLMError, LLMOutputError, LLMQuotaError
+from app.llm.base import LLMError, LLMOutputError, LLMUnavailableError
 from app.llm.fake import FakeProvider
 from app.llm.gemini import BACKOFF_SECONDS, GeminiProvider
 
@@ -63,7 +63,7 @@ def test_backs_off_on_429_then_succeeds():
 def test_gives_up_when_still_rate_limited():
     provider, _, sleeps = gemini(*[api_error(429)] * (len(BACKOFF_SECONDS) + 1))
 
-    with pytest.raises(LLMQuotaError):
+    with pytest.raises(LLMUnavailableError):
         provider.generate("x", Answer)
     assert sleeps == list(BACKOFF_SECONDS)
 

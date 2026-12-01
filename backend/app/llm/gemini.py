@@ -11,7 +11,7 @@ from app.llm.base import (
     LLMError,
     LLMOutputError,
     LLMProvider,
-    LLMQuotaError,
+    LLMUnavailableError,
     LLMResponse,
     image_type,
 )
@@ -75,8 +75,7 @@ class GeminiProvider(LLMProvider):
                 if error.code not in RETRYABLE:
                     raise LLMError(f"Gemini error {error.code}: {error.message}") from None
                 if delay is None:
-                    kind = LLMQuotaError if error.code == 429 else LLMError
-                    raise kind(
+                    raise LLMUnavailableError(
                         f"Gemini error {error.code} after retries: {error.message}"
                     ) from None
                 logger.warning("Gemini error %s, retrying in %ss", error.code, delay)

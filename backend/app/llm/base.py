@@ -22,8 +22,8 @@ class LLMOutputError(LLMError):
     """The model answered, but not in the required shape. Worth retrying."""
 
 
-class LLMQuotaError(LLMError):
-    """Still rate limited after backing off. Further calls would fail too."""
+class LLMUnavailableError(LLMError):
+    """Still rate limited or overloaded after backing off; stop calling."""
 
 
 def image_type(data: bytes) -> str | None:

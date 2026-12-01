@@ -56,6 +56,23 @@ class FixCache(SQLModel, table=True):
     draft: dict = Field(sa_column=Column(JSON, nullable=False))
 
 
+class ViolationCount(BaseModel):
+    rules: int
+    elements: int
+
+
+class FixSummary(BaseModel):
+    scan_id: int
+    statuses: dict[str, int]
+    violations_in_stored_scan: ViolationCount
+    # Both measured on the page as reopened, so they are comparable.
+    violations_before: ViolationCount
+    violations_after: ViolationCount
+    total_tokens: int
+    fixed_page_path: str
+    warnings: list[str]
+
+
 class ScanRequest(BaseModel):
     url: str
 

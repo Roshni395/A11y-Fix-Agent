@@ -1,17 +1,27 @@
+import logging
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlmodel import Session
+from sqlmodel import Session, select
 from starlette.exceptions import HTTPException
 
 from app.config import Settings, get_settings
 from app.db import get_session
 from app.errors import ScanError
-from app.models import Scan, ScanRequest, ScanResponse
+from app.fixer.service import fix_scan
+from app.llm.base import LLMProvider
+from app.llm.provider import get_provider
+from app.models import Fix, FixSummary, Scan, ScanRequest, ScanResponse
 from app.scanner import scan_page
 from app.snapshots import save_screenshot
 
 app = FastAPI(title="A11y Fix Agent")
+
+# Shows token usage and fix progress in the server console.
+app_logger = logging.getLogger("app")
+app_logger.setLevel(logging.INFO)
+app_logger.addHandler(logging.StreamHandler())
 
 
 def error_response(status_code: int, code: str, message: str) -> JSONResponse:
@@ -73,7 +83,27 @@ def create_scan(
 
 @app.get("/scan/{scan_id}")
 def read_scan(scan_id: int, session: Session = Depends(get_session)) -> ScanResponse:
+    return ScanResponse.from_scan(find_scan(session, scan_id))
+
+
+@app.post("/scan/{scan_id}/fix")
+def create_fixes(
+    scan_id: int,
+    settings: Settings = Depends(get_settings),
+    session: Session = Depends(get_session),
+    provider: LLMProvider = Depends(get_provider),
+) -> FixSummary:
+    return fix_scan(find_scan(session, scan_id), session, provider, settings)
+
+
+@app.get("/scan/{scan_id}/fixes")
+def read_fixes(scan_id: int, session: Session = Depends(get_session)) -> list[Fix]:
+    find_scan(session, scan_id)
+    return session.exec(select(Fix).where(Fix.scan_id == scan_id).order_by(Fix.id)).all()
+
+
+def find_scan(session: Session, scan_id: int) -> Scan:
     scan = session.get(Scan, scan_id)
     if scan is None:
         raise HTTPException(404, f"No scan with id {scan_id}.")
-    return ScanResponse.from_scan(scan)
+    return scan

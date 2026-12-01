@@ -33,6 +33,11 @@ class TLSError(ScanError):
     code = "tls_error"
 
 
+class LLMNotConfigured(ScanError):
+    status_code = 503
+    code = "llm_not_configured"
+
+
 class PageHTTPError(ScanError):
     status_code = 502
     code = "http_error"

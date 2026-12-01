@@ -1,10 +1,53 @@
 # A11y Fix Agent
 
-Audits websites for WCAG accessibility violations. Fixing them with an AI agent comes later.
+Audits websites for WCAG accessibility violations and proposes fixes with an AI agent.
 
-The current version is the audit core: it loads a page in headless Chromium, runs
+The scanner loads a page in headless Chromium, runs
 [axe-core](https://github.com/dequelabs/axe-core) with the WCAG 2.0, 2.1 and 2.2 A/AA
-rules, and stores the results in SQLite with a snapshot of the page.
+rules, and stores the results in SQLite with a snapshot of the page. The fix agent
+reopens a scanned page, writes fixes with Gemini, and checks each one with axe.
+
+## Fix agent
+
+Set `GEMINI_API_KEY` in `.env`, then:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/scan/1/fix -TimeoutSec 1800 | ConvertTo-Json -Depth 5
+Invoke-RestMethod http://127.0.0.1:8000/scan/1/fixes | ConvertTo-Json -Depth 5
+```
+
+The request runs until every element is done, one model call at a time, so it can take
+several minutes.
+
+| Rules fixed | What is set |
+|-------------|-------------|
+| `image-alt` | `alt` (empty for decorative images) |
+| `role-img-alt` | `aria-label`, or `aria-hidden` for decorative ones |
+| `button-name`, `link-name`, `label`, `select-name` | `aria-label` |
+| `frame-title` | `title` |
+| `html-has-lang`, `document-title` | `lang`, the `<title>` text |
+
+Other rules are recorded as `not_supported`.
+
+| Status | Meaning |
+|--------|---------|
+| `verified` | Passes axe and the guardrails. **Not** a check that the text is accurate |
+| `needs_review` | The model's own confidence was below 0.7, so it was not applied |
+| `failed` | See `reason`: rejected three times, element changed, or model unavailable |
+| `not_supported` | Rule outside this version |
+
+- Each element gets one attempt and up to two retries, with the rejection reason passed back.
+- Only the attributes above can be written, because page content is untrusted input to
+  the model.
+- Answers are cached by element (or image bytes), rule and surrounding context. Delete the
+  `fixcache` table after changing prompts or models.
+- `violations_before` and `violations_after` are measured on the reopened page, which may
+  differ from the stored scan.
+- The fixed HTML is saved beside the screenshot as `*.fixed.html`. It does not include
+  iframe contents, and it contains the site's own scripts, so open it with care.
+- Page text and element screenshots are sent to Google. On Gemini's free tier Google may
+  use them to improve its products, so only fix public pages there.
+- Token counts for every model call are written to the server console.
 
 ## Setup (Windows PowerShell, Python 3.11+)
 
@@ -98,6 +141,7 @@ Errors have the form `{"error": {"code": "...", "message": "..."}}`:
 | 502 | `http_error` | The page returned another 4xx or 5xx status |
 | 502 | `unreachable` | DNS or connection failure |
 | 504 | `timeout` | `DOMContentLoaded` or the audit took too long |
+| 503 | `llm_not_configured` | `GEMINI_API_KEY` is not set |
 | 500 | `scan_failed` | The browser failed |
 
 ## Settings
@@ -109,6 +153,8 @@ Errors have the form `{"error": {"code": "...", "message": "..."}}`:
 | `SCAN_TIMEOUT_SECONDS` | `30` | Applies to page load and, separately, to the audit. A page that reaches `DOMContentLoaded` but not `load` is scanned with a warning |
 | `NETWORK_IDLE_TIMEOUT_SECONDS` | `10` | After this the page is scanned anyway, with a warning |
 | `ALLOW_PRIVATE_URLS` | `false` | Turns off the private address block. Local development only |
+| `GEMINI_API_KEY` | | Needed by the fix agent |
+| `GEMINI_MODEL` | `gemini-3.8-flash` | Must accept image input |
 
 ## Browser
 

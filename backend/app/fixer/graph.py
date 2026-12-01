@@ -1,0 +1,153 @@
+"""The loop for one element:
+
+gather -> cached? -> classify (images) -> draft -> review -> apply and check
+A rejected answer is redrafted with the reason, up to MAX_ATTEMPTS attempts.
+"""
+
+from dataclasses import dataclass
+from typing import TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from playwright.sync_api import ElementHandle
+from pydantic import BaseModel
+from sqlmodel import Session
+
+from app.fixer import cache, prompts
+from app.fixer.context import ElementContext, gather_context
+from app.fixer.dom import apply_fix, check_element
+from app.fixer.guardrails import check
+from app.fixer.rules import IMAGE_RULES
+from app.fixer.schemas import Classification, FixDraft, Status
+from app.llm.base import LLMError, LLMOutputError, LLMProvider, LLMUnavailableError
+from app.scanner.session import PageSession
+
+MAX_ATTEMPTS = 3  # the first try and two retries
+CONFIDENCE_THRESHOLD = 0.7
+
+
+class State(TypedDict, total=False):
+    rule_id: str
+    element: ElementHandle
+    context: ElementContext
+    classification: Classification
+    draft: FixDraft
+    cached: bool
+    retry: bool
+    feedback: str
+    attempts: int
+    tokens: int
+    status: Status
+    reason: str
+
+
+@dataclass
+class Tools:
+    page: PageSession
+    db: Session
+    provider: LLMProvider
+
+
+def _rejected(state: State, reason: str, attempts: int) -> State:
+    update: State = {
+        "retry": True,
+        "cached": False,
+        "feedback": reason,
+        "attempts": attempts,
+    }
+    if attempts >= MAX_ATTEMPTS:
+        update |= {"status": Status.FAILED, "reason": reason}
+    return update
+
+
+def _next_writer(state: State) -> str:
+    needs_role = state["rule_id"] in IMAGE_RULES and "classification" not in state
+    return "classify" if needs_role else "draft"
+
+
+def build_graph(tools: Tools):
+    def ask(state: State, prompt: str, schema: type[BaseModel], key: str) -> State:
+        attempts, tokens = state.get("attempts", 0), state.get("tokens", 0)
+        try:
+            response = tools.provider.generate(prompt, schema, state["context"].image)
+        except LLMOutputError as error:
+            update = _rejected(state, str(error), attempts + 1)
+            return update | {"tokens": tokens + error.tokens}
+        except LLMUnavailableError:
+            raise
+        except LLMError as error:
+            return {
+                "status": Status.FAILED,
+                "reason": str(error),
+                "tokens": tokens + error.tokens,
+            }
+        return {key: response.data, "retry": False, "tokens": tokens + response.tokens}
+
+    def gather(state: State) -> State:
+        context = gather_context(tools.page, state["element"], state["rule_id"])
+        return {"context": context}
+
+    def lookup(state: State) -> State:
+        key = cache.cache_key(state["rule_id"], state["context"])
+        draft = cache.load(tools.db, key)
+        return {"draft": draft, "cached": True} if draft else {"cached": False}
+
+    def classify(state: State) -> State:
+        prompt = prompts.classify_prompt(state["context"])
+        return ask(state, prompt, Classification, "classification")
+
+    def draft(state: State) -> State:
+        prompt = prompts.draft_prompt(
+            state["rule_id"],
+            state["context"],
+            state.get("classification"),
+            state.get("feedback", ""),
+        )
+        update = ask(state, prompt, FixDraft, "draft")
+        if "draft" in update:
+            update["attempts"] = state.get("attempts", 0) + 1
+        return update
+
+    def review(state: State) -> State:
+        proposal = state["draft"]
+        classification = state.get("classification")
+        seen = classification.visible_text if classification else ""
+        if problem := check(state["rule_id"], proposal, state["context"], seen):
+            return _rejected(state, problem, state.get("attempts", 0))
+        if proposal.confidence < CONFIDENCE_THRESHOLD:
+            return {
+                "status": Status.NEEDS_REVIEW,
+                "reason": f"Confidence below {CONFIDENCE_THRESHOLD}; not applied.",
+            }
+        return {"retry": False}
+
+    def apply(state: State) -> State:
+        revert = apply_fix(state["element"], state["draft"].attributes.to_dom())
+        if failure := check_element(state["element"], state["rule_id"]):
+            revert()
+            reason = f"axe still fails: {failure}"
+            return _rejected(state, reason, state.get("attempts", 0))
+        return {"status": Status.VERIFIED, "reason": ""}
+
+    def route(otherwise: str):
+        def choose(state: State) -> str:
+            if state.get("status"):
+                return END
+            return _next_writer(state) if state.get("retry") else otherwise
+
+        return choose
+
+    def after_lookup(state: State) -> str:
+        return "review" if state["cached"] else _next_writer(state)
+
+    graph = StateGraph(State)
+    for node in (gather, lookup, classify, draft, review, apply):
+        graph.add_node(node.__name__, node)
+    graph.add_edge(START, "gather")
+    graph.add_edge("gather", "lookup")
+    writers = ["classify", "draft"]
+    graph.add_conditional_edges("lookup", after_lookup, ["review", *writers])
+    graph.add_conditional_edges("classify", route("draft"), [*writers, END])
+    graph.add_conditional_edges("draft", route("review"), ["review", *writers, END])
+    graph.add_conditional_edges("review", route("apply"), ["apply", *writers, END])
+    graph.add_conditional_edges("apply", route(END), [*writers, END])
+    return graph.compile()
