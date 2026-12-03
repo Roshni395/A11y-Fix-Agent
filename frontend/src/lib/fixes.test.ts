@@ -1,5 +1,5 @@
 import type { Fix, Status } from "../api";
-import { availableFilters, countByStatus, filterFixes, isDecorative, proposedText, reviewTally, sortFixes } from "./fixes";
+import { availableFilters, countByStatus, filterFixes, isDecorative, proposedText, reviewTally, sortFixes, verifiedCounts } from "./fixes";
 
 const make = (id: number, status: Status, attributes: Fix["proposed_attributes"] = null): Fix => ({
   id,
@@ -14,6 +14,7 @@ const make = (id: number, status: Status, attributes: Fix["proposed_attributes"]
   status,
   reason: "",
   screenshot_url: null,
+  resolved_by_other: false,
   review_decision: "pending",
   edited_text: null,
   reviewed_at: null,
@@ -61,4 +62,12 @@ test("tallies decisions only for fixes that can be reviewed", () => {
   ]);
 
   expect(tally).toEqual({ pending: 1, approved: 1, edited: 0, rejected: 1 });
+});
+
+test("splits verified fixes into the agent's own and resolved by others", () => {
+  const resolved = { ...make(2, "verified"), resolved_by_other: true };
+
+  const counts = verifiedCounts([make(1, "verified"), resolved, make(3, "verified"), make(4, "failed")]);
+
+  expect(counts).toEqual({ fixed: 2, resolved: 1 });
 });

@@ -43,6 +43,13 @@ export const isDecorative = (fix: Fix) =>
 
 export const canReview = (fix: Fix) => fix.proposed_attributes !== null;
 
+/** Verified fixes, split into the agent's own and those another fix resolved. */
+export function verifiedCounts(fixes: Fix[]) {
+  const verified = fixes.filter((fix) => fix.status === "verified");
+  const resolved = verified.filter((fix) => fix.resolved_by_other).length;
+  return { fixed: verified.length - resolved, resolved };
+}
+
 /** Decisions on fixes that have a proposal to decide on. */
 export function reviewTally(fixes: Fix[]) {
   const tally = { pending: 0, approved: 0, edited: 0, rejected: 0 };

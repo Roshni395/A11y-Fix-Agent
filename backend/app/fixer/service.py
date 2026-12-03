@@ -207,6 +207,7 @@ def _fix_element(
 ) -> None:
     if not check_element(element, fix.rule_id):
         fix.status, fix.reason = Status.VERIFIED, "Resolved by an earlier fix."
+        fix.resolved_by_other = True
         return
     state = build_graph(tools).invoke({"rule_id": fix.rule_id, "element": element})
     draft = state.get("draft")

@@ -8,13 +8,16 @@ const summary = {
   total_tokens: 400,
 } as FixSummary;
 
-test("shows before, after and the difference", () => {
-  render(<Summary summary={summary} fixes={[]} />);
+const verified = (resolved: boolean) => ({ status: "verified", resolved_by_other: resolved }) as Fix;
+
+test("shows before, after and how many were fixed", () => {
+  const fixes = [verified(false), verified(false), verified(true)];
+  render(<Summary summary={summary} fixes={fixes} />);
 
   const region = screen.getByRole("region", { name: "Before and after" });
   expect(region).toHaveTextContent("Before1212 elements in 5 rules");
   expect(region).toHaveTextContent("After the agent run33 elements in 2 rules");
-  expect(region).toHaveTextContent("Fixed by the agent9400 tokens");
+  expect(region).toHaveTextContent("Fixed by the agent2+ 1 resolved by other fixes · 400 tokens");
 });
 
 test("still shows decisions without a summary", () => {
@@ -31,5 +34,5 @@ test("uses singular forms for one", () => {
   render(<Summary summary={one} fixes={[]} />);
 
   expect(screen.getByText("1 element in 1 rule")).toBeInTheDocument();
-  expect(screen.getByText("1 token")).toBeInTheDocument();
+  expect(screen.getByText(/· 1 token$/)).toBeInTheDocument();
 });

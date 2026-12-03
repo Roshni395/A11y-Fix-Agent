@@ -53,6 +53,8 @@ class Fix(SQLModel, table=True):
     cached: bool = False
     classification_cached: bool = False
     screenshot_path: str | None = None
+    # Passes only because another fix changed the page, so no fix of its own.
+    resolved_by_other: bool = False
     # What a person decided, kept apart from the agent's outcome in status.
     review_decision: str = "pending"
     edited_text: str | None = None
@@ -76,6 +78,7 @@ class FixResponse(BaseModel):
     cached: bool
     classification_cached: bool
     screenshot_url: str | None
+    resolved_by_other: bool
     review_decision: str
     edited_text: str | None
     reviewed_at: datetime | None

@@ -1,5 +1,5 @@
 import type { Count, Fix, FixSummary } from "../api";
-import { reviewTally } from "../lib/fixes";
+import { reviewTally, verifiedCounts } from "../lib/fixes";
 import { count } from "../lib/plural";
 
 function Figure({ label, figure }: { label: string; figure: Count }) {
@@ -16,6 +16,7 @@ function Figure({ label, figure }: { label: string; figure: Count }) {
 
 export default function Summary({ summary, fixes }: { summary?: FixSummary; fixes: Fix[] }) {
   const tally = reviewTally(fixes);
+  const verified = verifiedCounts(fixes);
   return (
     <section aria-label="Before and after" className="space-y-3 rounded border border-slate-200 bg-white p-4">
       {summary && (
@@ -25,10 +26,10 @@ export default function Summary({ summary, fixes }: { summary?: FixSummary; fixe
             <Figure label="After the agent run" figure={summary.violations_after} />
             <div>
               <dt className="text-sm text-slate-600">Fixed by the agent</dt>
-              <dd className="text-2xl font-semibold tabular-nums">
-                {summary.violations_before.elements - summary.violations_after.elements}
+              <dd className="text-2xl font-semibold tabular-nums">{verified.fixed}</dd>
+              <dd className="text-xs text-slate-600">
+                + {verified.resolved} resolved by other fixes · {count(summary.total_tokens, "token")}
               </dd>
-              <dd className="text-xs text-slate-600">{count(summary.total_tokens, "token")}</dd>
             </div>
           </dl>
           <p className="text-xs text-slate-600">

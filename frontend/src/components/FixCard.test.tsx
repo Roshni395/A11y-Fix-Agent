@@ -24,6 +24,7 @@ const fix: Fix = {
   status: "needs_review",
   reason: "Confidence below 0.7; not applied.",
   screenshot_url: "/fixes/7/screenshot",
+  resolved_by_other: false,
   review_decision: "pending",
   edited_text: null,
   reviewed_at: null,

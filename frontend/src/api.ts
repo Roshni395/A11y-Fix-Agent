@@ -41,6 +41,7 @@ export type Fix = {
   status: Status;
   reason: string;
   screenshot_url: string | null;
+  resolved_by_other: boolean;
   review_decision: Decision;
   edited_text: string | null;
   reviewed_at: string | null;
