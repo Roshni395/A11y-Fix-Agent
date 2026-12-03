@@ -28,10 +28,33 @@ CHECK_RULES = """async ([element, rules]) => {
   return { summary: failures.join(" ") };
 }"""
 
+CONTRAST_DATA = """async (element) => {
+  element.scrollIntoView({ block: "center" });
+  const result = await window.axe.run(element, {
+    runOnly: { type: "rule", values: ["color-contrast"] },
+    elementRef: true,
+  });
+  for (const [kind, rules] of [["violation", result.violations], ["incomplete", result.incomplete]]) {
+    for (const rule of rules) {
+      for (const node of rule.nodes) {
+        if (node.element !== element) continue;
+        const check = node.any[0] || {};
+        return { kind, data: check.data || {}, message: check.message || rule.help };
+      }
+    }
+  }
+  return { kind: "passes", data: {}, message: "" };
+}"""
+
 APPLY = """(element, attributes) => {
   const previous = {};
   for (const [name, value] of Object.entries(attributes)) {
-    if (name === "text") {
+    if (name === "style") {
+      // Added after what the element already sets, so that other styles stay.
+      previous[name] = element.getAttribute("style");
+      const kept = (previous[name] || "").trim().replace(/;?$/, ";");
+      element.setAttribute("style", previous[name] ? `${kept} ${value}` : value);
+    } else if (name === "text") {
       previous[name] = document.querySelector("title") ? document.title : null;
       document.title = value;
     } else {
@@ -117,11 +140,18 @@ def check_element(element: ElementHandle, rule_id: str) -> str:
     return ""
 
 
+def contrast_data(element: ElementHandle) -> dict:
+    """What axe knows about the element's colours: kind, data and message."""
+    return _in_frame(element, CONTRAST_DATA, element)
+
+
 def _check(element: ElementHandle, rules: list[str]) -> str:
+    return _in_frame(element, CHECK_RULES, [element, rules])["summary"]
+
+
+def _in_frame(element: ElementHandle, script: str, arg) -> dict:
     frame = element.owner_frame()
     if not frame.evaluate("() => Boolean(window.axe)"):
         frame.wait_for_function(INJECT_AXE, timeout=FRAME_TIMEOUT_MS)
-    handle = frame.wait_for_function(
-        CHECK_RULES, arg=[element, rules], timeout=FRAME_TIMEOUT_MS * 2
-    )
-    return handle.json_value()["summary"]
+    handle = frame.wait_for_function(script, arg=arg, timeout=FRAME_TIMEOUT_MS * 2)
+    return handle.json_value()

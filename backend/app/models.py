@@ -55,6 +55,8 @@ class Fix(SQLModel, table=True):
     screenshot_path: str | None = None
     # Passes only because another fix changed the page, so no fix of its own.
     resolved_by_other: bool = False
+    # For colour fixes: old and new colour, ratios and how different they look.
+    contrast: dict | None = Field(default=None, sa_column=Column(JSON))
     # What a person decided, kept apart from the agent's outcome in status.
     review_decision: str = "pending"
     edited_text: str | None = None
@@ -79,6 +81,7 @@ class FixResponse(BaseModel):
     classification_cached: bool
     screenshot_url: str | None
     resolved_by_other: bool
+    contrast: dict | None
     review_decision: str
     edited_text: str | None
     reviewed_at: datetime | None

@@ -138,11 +138,11 @@ def test_unsupported_rule_is_skipped(client, scan_id):
 
     summary, fixes = run(client, scan_id, provider)
 
-    contrast = next(f for f in fixes if f["rule_id"] == "color-contrast")
-    assert contrast["status"] == "not_supported"
-    assert contrast["tokens"] == 0
+    unsupported = next(f for f in fixes if f["rule_id"] == "list")
+    assert unsupported["status"] == "not_supported"
+    assert unsupported["tokens"] == 0
     assert summary["statuses"]["not_supported"] == 1
-    assert not any("color-contrast" in call.prompt for call in provider.calls)
+    assert not any("axe rule list." in call.prompt for call in provider.calls)
 
 
 def test_retry_then_success_with_the_reason(client, scan_id):

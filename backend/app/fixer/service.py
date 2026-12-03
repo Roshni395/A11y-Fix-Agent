@@ -12,6 +12,7 @@ from sqlmodel import Session, delete, select
 
 from app.config import Settings
 from app.fixer import cache
+from app.fixer.colors import fix_contrast
 from app.fixer.dom import PLACE, apply_fix, check_element, find_element, identity
 from app.fixer.graph import Tools, build_graph
 from app.fixer.rules import ALLOWED_ATTRIBUTES, IMAGE_RULES
@@ -208,6 +209,9 @@ def _fix_element(
     if not check_element(element, fix.rule_id):
         fix.status, fix.reason = Status.VERIFIED, "Resolved by an earlier fix."
         fix.resolved_by_other = True
+        return
+    if fix.rule_id == "color-contrast":
+        fix_contrast(fix, element)
         return
     state = build_graph(tools).invoke({"rule_id": fix.rule_id, "element": element})
     draft = state.get("draft")

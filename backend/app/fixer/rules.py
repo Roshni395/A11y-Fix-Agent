@@ -15,6 +15,8 @@ ALLOWED_ATTRIBUTES = {
     "frame-title": {"title"},
     "html-has-lang": {"lang"},
     "document-title": {"text"},
+    # Only a text colour, set without a model; see fixer/colors.py.
+    "color-contrast": {"style"},
 }
 # Rules about images, which are classified by role before a fix is written.
 IMAGE_RULES = ("image-alt", "role-img-alt")

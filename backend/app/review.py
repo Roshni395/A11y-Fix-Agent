@@ -35,7 +35,7 @@ def approve(db: Session, fix: Fix, scan: Scan, settings: Settings) -> Fix:
 
 
 def edit(db: Session, fix: Fix, scan: Scan, settings: Settings, text: str) -> Fix:
-    if fix.rule_id not in ALLOWED_ATTRIBUTES:
+    if fix.rule_id not in ALLOWED_ATTRIBUTES or fix.rule_id == "color-contrast":
         raise ReviewError(f"{fix.rule_id} cannot be edited in this version.")
     text = " ".join(text.split())
     if problem := _check_text(fix.rule_id, text):

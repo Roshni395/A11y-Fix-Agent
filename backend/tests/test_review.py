@@ -89,11 +89,11 @@ def test_bad_edits_are_refused(client, review_fixes, text):
 
 
 def test_unsupported_fixes_cannot_be_reviewed(client, review_fixes):
-    contrast = next(f for f in review_fixes if f["rule_id"] == "color-contrast")
+    unsupported = next(f for f in review_fixes if f["rule_id"] == "list")
 
     for action in ("approve", "reject"):
-        assert post(client, contrast, action).status_code == 422
-    assert post(client, contrast, "edit", text="x").status_code == 422
+        assert post(client, unsupported, action).status_code == 422
+    assert post(client, unsupported, "edit", text="x").status_code == 422
 
 
 def test_unknown_fix(client):
