@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { approveFix, assetUrl, editFix, rejectFix, type Decision, type Fix, type Status } from "../api";
-import { canReview, isDecorative, proposedText } from "../lib/fixes";
+import { canEdit, canReview, isDecorative, proposedText } from "../lib/fixes";
+import ColorChange from "./ColorChange";
 import ErrorMessage from "./ErrorMessage";
 
 const STATUS_STYLE: Record<Status, string> = {
@@ -66,7 +67,8 @@ export default function FixCard({ fix, onChange }: { fix: Fix; onChange: (fix: F
           <pre className="overflow-x-auto rounded bg-slate-100 p-2 text-xs whitespace-pre-wrap break-all">
             {fix.original_html}
           </pre>
-          {proposed && (
+          {fix.contrast && <ColorChange contrast={fix.contrast} />}
+          {proposed && !fix.contrast && (
             <p>
               <span className="text-sm text-slate-600">Proposed: </span>
               {isDecorative(fix) ? (
@@ -149,9 +151,11 @@ export default function FixCard({ fix, onChange }: { fix: Fix; onChange: (fix: F
             >
               {busy ? "Checking…" : "Approve"}
             </button>
-            <button type="button" disabled={busy} onClick={startEditing} className="rounded border border-slate-300 px-3 py-1.5">
-              Edit
-            </button>
+            {canEdit(fix) && (
+              <button type="button" disabled={busy} onClick={startEditing} className="rounded border border-slate-300 px-3 py-1.5">
+                Edit
+              </button>
+            )}
             <button
               type="button"
               disabled={busy}

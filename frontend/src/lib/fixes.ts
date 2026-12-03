@@ -43,6 +43,9 @@ export const isDecorative = (fix: Fix) =>
 
 export const canReview = (fix: Fix) => fix.proposed_attributes !== null;
 
+/** Colour fixes are chosen by calculation, so there is no text to edit. */
+export const canEdit = (fix: Fix) => canReview(fix) && fix.contrast === null;
+
 /** Verified fixes, split into the agent's own and those another fix resolved. */
 export function verifiedCounts(fixes: Fix[]) {
   const verified = fixes.filter((fix) => fix.status === "verified");

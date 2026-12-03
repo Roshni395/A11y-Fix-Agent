@@ -55,8 +55,24 @@ process, since the queue is held in memory.
 | `button-name`, `link-name`, `label`, `select-name` | `aria-label` |
 | `frame-title` | `title` |
 | `html-has-lang`, `document-title` | `lang`, the `<title>` text |
+| `color-contrast` | an inline `style` with `color` only, calculated, with no model |
 
 Other rules are recorded as `not_supported`.
+
+### Colour contrast
+
+Text colour is fixed by calculation, using the colours and required ratio that axe reports
+for the element. The module [`contrast.py`](backend/app/fixer/contrast.py) holds the WCAG
+luminance and ratio, the closest passing colour, and CIEDE2000. The colour keeps its hue and
+saturation and changes only in lightness: darker on a light background, lighter on a dark
+one, by the smallest amount that reaches the required ratio plus 0.05. The colour is added
+to the element's own `style` and axe checks it again. If the page's CSS still wins, it is
+tried once more with `!important`. Each fix stores the old and new colour, both ratios, the
+required ratio and the colour difference (`delta_e`, CIEDE2000) in `contrast`.
+
+Elements whose background axe cannot determine (an image or gradient) are `not_supported`
+with axe's reason. Colour fixes can be approved or rejected but not edited.
+
 
 | Status | Meaning |
 |--------|---------|

@@ -28,6 +28,17 @@ export type Status =
   | "not_attempted";
 export type Decision = "pending" | "approved" | "edited" | "rejected";
 
+export type Contrast = {
+  old_color: string;
+  new_color: string;
+  background: string;
+  old_ratio: number;
+  new_ratio: number;
+  required_ratio: number;
+  delta_e: number;
+  important: boolean;
+};
+
 export type Fix = {
   id: number;
   scan_id: number;
@@ -42,6 +53,7 @@ export type Fix = {
   reason: string;
   screenshot_url: string | null;
   resolved_by_other: boolean;
+  contrast: Contrast | null;
   review_decision: Decision;
   edited_text: string | null;
   reviewed_at: string | null;

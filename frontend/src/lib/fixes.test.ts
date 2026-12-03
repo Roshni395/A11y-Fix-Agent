@@ -1,5 +1,5 @@
 import type { Fix, Status } from "../api";
-import { availableFilters, countByStatus, filterFixes, isDecorative, proposedText, reviewTally, sortFixes, verifiedCounts } from "./fixes";
+import { availableFilters, countByStatus, filterFixes, isDecorative, proposedText, reviewTally, sortFixes, verifiedCounts, canEdit } from "./fixes";
 
 const make = (id: number, status: Status, attributes: Fix["proposed_attributes"] = null): Fix => ({
   id,
@@ -15,6 +15,7 @@ const make = (id: number, status: Status, attributes: Fix["proposed_attributes"]
   reason: "",
   screenshot_url: null,
   resolved_by_other: false,
+  contrast: null,
   review_decision: "pending",
   edited_text: null,
   reviewed_at: null,
@@ -70,4 +71,12 @@ test("splits verified fixes into the agent's own and resolved by others", () => 
   const counts = verifiedCounts([make(1, "verified"), resolved, make(3, "verified"), make(4, "failed")]);
 
   expect(counts).toEqual({ fixed: 2, resolved: 1 });
+});
+
+test("colour fixes and fixes without a proposal cannot be edited", () => {
+  const colour = { ...make(1, "verified", { style: "color: #000000" }), contrast: {} as Fix["contrast"] };
+
+  expect(canEdit(make(1, "verified", { alt: "x" }))).toBe(true);
+  expect(canEdit(colour)).toBe(false);
+  expect(canEdit(make(2, "not_supported"))).toBe(false);
 });

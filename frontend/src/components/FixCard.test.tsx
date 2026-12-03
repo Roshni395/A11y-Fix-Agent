@@ -25,6 +25,7 @@ const fix: Fix = {
   reason: "Confidence below 0.7; not applied.",
   screenshot_url: "/fixes/7/screenshot",
   resolved_by_other: false,
+  contrast: null,
   review_decision: "pending",
   edited_text: null,
   reviewed_at: null,
@@ -86,4 +87,36 @@ test("a fix with no proposal has no review buttons", () => {
   render(<FixCard fix={{ ...fix, proposed_attributes: null, status: "not_supported" }} onChange={() => {}} />);
 
   expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+});
+
+test("a colour fix shows both colours, both ratios and no Edit button", () => {
+  const colour: Fix = {
+    ...fix,
+    rule_id: "color-contrast",
+    role: null,
+    confidence: null,
+    screenshot_url: null,
+    status: "verified",
+    proposed_attributes: { style: "color: #767676" },
+    contrast: {
+      old_color: "#999999",
+      new_color: "#767676",
+      background: "#ffffff",
+      old_ratio: 2.85,
+      new_ratio: 4.54,
+      required_ratio: 4.5,
+      delta_e: 8.12,
+      important: false,
+    },
+  };
+
+  render(<FixCard fix={colour} onChange={() => {}} />);
+
+  expect(screen.getByText("#999999")).toBeInTheDocument();
+  expect(screen.getByText("#767676")).toBeInTheDocument();
+  expect(screen.getByText(/2\.85:1/)).toBeInTheDocument();
+  expect(screen.getByText(/4\.54:1/)).toBeInTheDocument();
+  expect(screen.getByText(/Needs 4\.5:1/)).toHaveTextContent("ΔE 2000): 8.12");
+  expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
 });
