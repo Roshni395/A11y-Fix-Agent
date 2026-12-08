@@ -10,12 +10,12 @@ vi.mock("../api", async (original) => ({
   undoGold: vi.fn(),
 }));
 
-function candidate(id: string, alt = "Two kayaks on a river"): api.GoldCandidate {
+function candidate(id: string, alt: string | null = "Two kayaks on a river"): api.GoldCandidate {
   return {
     id,
     page_url: "https://example.com/trip",
     alt,
-    alt_kind: alt ? "text" : "empty",
+    alt_kind: alt === null ? "missing" : alt ? "text" : "empty",
     width: 80,
     height: 60,
     context: { outer_html: `<img id="${id}">`, nearest_heading: "Our trip", figcaption: "Day one" },
@@ -113,4 +113,11 @@ test("says when everything is labelled", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Start" }));
 
   expect(await screen.findByText(/All images are labelled/)).toBeInTheDocument();
+});
+
+test("an image with no alt attribute says so", async () => {
+  vi.mocked(api.getNextGold).mockResolvedValue({ candidate: candidate("c", null), done: 0, total: 1 });
+  await startAs("Asha");
+
+  expect(screen.getByText("none (no alt attribute)")).toBeInTheDocument();
 });

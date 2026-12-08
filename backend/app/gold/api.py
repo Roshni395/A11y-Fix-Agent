@@ -71,8 +71,8 @@ def next_image(
 
 @router.post("/labels")
 def add_label(request: LabelRequest, store: GoldStore = Depends(get_store)) -> dict:
-    if store.candidate(request.image_id) is None:
-        raise HTTPException(404, f"No candidate image {request.image_id}.")
+    if request.image_id not in {c["id"] for c in store.queue(request.labeller)}:
+        raise HTTPException(404, f"No image {request.image_id} for {request.labeller}.")
     try:
         store.label(request.image_id, request.labeller, request.label)
     except AlreadyLabelled as error:

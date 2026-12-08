@@ -130,8 +130,8 @@ export type GoldLabel = (typeof GOLD_LABELS)[number] | "skip";
 export type GoldCandidate = {
   id: string;
   page_url: string;
-  alt: string;
-  alt_kind: "text" | "empty";
+  alt: string | null;
+  alt_kind: "missing" | "text" | "empty";
   width: number;
   height: number;
   context: Record<string, string>;

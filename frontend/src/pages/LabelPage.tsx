@@ -190,13 +190,13 @@ export default function LabelPage() {
           </div>
 
           <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
-            <dt className="font-medium">Original alt</dt>
+            <dt className="font-medium">Site's alt (reference only)</dt>
             <dd>
-              {candidate.alt_kind === "empty" ? (
-                <span className="italic text-slate-600">empty (alt="")</span>
-              ) : (
-                <q>{candidate.alt}</q>
+              {candidate.alt_kind === "missing" && (
+                <span className="italic text-slate-600">none (no alt attribute)</span>
               )}
+              {candidate.alt_kind === "empty" && <span className="italic text-slate-600">empty (alt="")</span>}
+              {candidate.alt_kind === "text" && <q>{candidate.alt}</q>}
             </dd>
             <dt className="font-medium">Page</dt>
             <dd className="break-all">

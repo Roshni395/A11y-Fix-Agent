@@ -29,15 +29,26 @@ def ids_in(records):
 # --- collector -----------------------------------------------------------------
 
 
-def test_keeps_human_alt_and_empty_alt_and_says_why_others_were_skipped(
-    fixture_url, settings, tmp_path
+class PageOrder:
+    """No shuffle, so a test can say which of two identical images comes first."""
+
+    def shuffle(self, items):
+        pass
+
+
+@pytest.fixture
+def page_order(monkeypatch):
+    monkeypatch.setattr(collector, "page_rng", lambda seed, url: PageOrder())
+
+
+def test_keeps_all_three_alt_groups_and_says_why_others_were_skipped(
+    fixture_url, settings, tmp_path, page_order
 ):
     records, pages = run([f"{fixture_url}/gold_page.html"], settings, tmp_path)
 
-    assert ids_in(records) == {"text", "empty"}
+    assert ids_in(records) == {"text", "empty", "missing"}
     skipped = pages[0]["skipped"]
     assert skipped == {
-        collector.NO_ALT: 1,
         collector.TRACKING_PIXEL: 1,
         collector.TOO_SMALL: 1,
         collector.GENERIC: 2,
@@ -45,17 +56,21 @@ def test_keeps_human_alt_and_empty_alt_and_says_why_others_were_skipped(
         collector.DUPLICATE: 1,
         collector.AD_NETWORK: 1,
     }
-    assert pages[0]["status"] == "ok" and pages[0]["kept"] == 2
+    assert pages[0]["status"] == "ok" and pages[0]["kept"] == 3
 
 
-def test_record_has_files_alt_and_the_fixers_context(fixture_url, settings, tmp_path):
+def test_record_has_files_alt_and_the_fixers_context(
+    fixture_url, settings, tmp_path, page_order
+):
     url = f"{fixture_url}/gold_page.html"
     records, _ = run([url], settings, tmp_path)
     text = next(r for r in records if r["alt_kind"] == "text")
     empty = next(r for r in records if r["alt_kind"] == "empty")
+    missing = next(r for r in records if r["alt_kind"] == "missing")
 
     assert text["alt"] == "Two kayaks on a calm river"
     assert empty["alt"] == ""
+    assert missing["alt"] is None and 'id="missing"' in missing["context"]["outer_html"]
     assert text["page_url"] == url and text["site"] == "127.0.0.1"
     assert (text["width"], text["height"]) == (80, 80)
     assert text["context"]["figcaption"] == "Day one on the water."
@@ -87,7 +102,7 @@ def test_stops_at_the_target_and_the_per_page_limit(fixture_url, settings, tmp_p
 
     records, pages = run(urls, settings, tmp_path, per_page=1)
     assert len(records) == 2
-    assert pages[0]["skipped"][collector.OVER_LIMIT] >= 1
+    assert pages[0]["skipped"][collector.NOT_SAMPLED] >= 2
 
     target_dir = tmp_path / "target"
     records, pages = run(urls, settings, target_dir, target=1)
@@ -114,10 +129,55 @@ def test_report_counts_sites_alt_kinds_and_skips(fixture_url, settings, tmp_path
     run([f"{fixture_url}/gold_page.html"], settings, tmp_path)
 
     text = report(tmp_path)
-    assert "Candidates: 2" in text
-    assert 'human alt text: 1   alt="": 1' in text
+    assert "Candidates: 3" in text
+    for group in ("no alt", "human alt", 'alt=""'):
+        assert f"{group:<10}    1" in text
     assert "127.0.0.1" in text
     assert collector.TRACKING_PIXEL in text
+
+
+def kept_ids(records):
+    return [r["context"]["outer_html"].split('id="')[1].split('"')[0] for r in records]
+
+
+def test_a_page_is_sampled_at_random_and_shared_between_groups(
+    fixture_url, settings, tmp_path
+):
+    url = f"{fixture_url}/gold_many.html"
+    records, pages = run([url], settings, tmp_path / "a", per_page=9)
+
+    groups = [r["alt_kind"] for r in records]
+    # alt="" has only 2, so its unused turns go to the other groups.
+    # Turns go no alt, human alt, alt="": m t e m t e m t m.
+    assert sorted(groups) == ["empty"] * 2 + ["missing"] * 4 + ["text"] * 3
+    assert pages[0]["skipped"] == {collector.NOT_SAMPLED: 11}
+    # Not simply the first images on the page.
+    ids = kept_ids(records)
+    assert {i for i in ids if i.startswith("missing")} != {f"missing-{n}" for n in range(4)}
+
+    # The same seed picks the same images; another seed picks others.
+    again, _ = run([url], settings, tmp_path / "b", per_page=9)
+    assert kept_ids(again) == ids
+    other, _ = run([url], settings, tmp_path / "c", per_page=9, seed=7)
+    assert set(kept_ids(other)) != set(ids)
+
+
+def test_each_group_is_capped_at_a_third_of_the_target(fixture_url, settings, tmp_path):
+    records, pages = run([f"{fixture_url}/gold_many.html"], settings, tmp_path, target=9)
+
+    counts = {g: sum(r["alt_kind"] == g for r in records) for g in ("missing", "text", "empty")}
+    assert counts == {"missing": 3, "text": 3, "empty": 2}
+    assert pages[0]["skipped"][collector.NOT_SAMPLED] >= 1
+
+
+def test_a_full_group_is_skipped_on_later_pages(fixture_url, settings, tmp_path):
+    urls = [f"{fixture_url}/gold_many.html", f"{fixture_url}/gold_page.html"]
+    records, pages = run(urls, settings, tmp_path, target=12, per_page=10)
+
+    # 4 per group at most; gold_many fills missing and text, gold_page adds alt="".
+    counts = {g: sum(r["alt_kind"] == g for r in records) for g in ("missing", "text", "empty")}
+    assert counts == {"missing": 4, "text": 4, "empty": 3}
+    assert pages[1]["skipped"][collector.GROUP_FULL] >= 2
 
 
 @pytest.mark.parametrize(
@@ -299,3 +359,56 @@ def test_report_compares_site_alt_with_human_labels(tmp_path):
     assert 'Ravi: alt="" labelled non-decorative: 0 of 1' in text
     # The site's alt is never turned into a label.
     assert set(store.current()) == {"Asha", "Ravi"}
+
+
+# --- repeat pass ---------------------------------------------------------------
+
+
+def test_a_repeat_pass_has_its_own_images_in_a_new_order(client, tmp_path):
+    root = tmp_path / "data" / "gold"
+    ids = make_dataset(root, count=8)
+    store = GoldStore(root)
+    for image_id in ids[:6]:
+        label(client, image_id, "roshni", "informative")
+    label(client, ids[6], "roshni", "skip")
+
+    chosen = store.create_pass("roshni-pass2", "roshni", count=4, seed=7)
+
+    assert len(chosen) == 4 and set(chosen) <= set(ids[:6])
+    assert chosen != sorted(chosen) or chosen != ids[: len(chosen)]
+    body = client.get("/gold/next", params={"labeller": "roshni-pass2"}).json()
+    assert (body["done"], body["total"]) == (0, 4)
+    assert body["candidate"]["id"] == chosen[0]
+    # The first-pass label is not in what the page receives.
+    assert "informative" not in json.dumps(body)
+
+    outside = next(i for i in ids if i not in chosen)
+    assert label(client, outside, "roshni-pass2", "decorative").status_code == 404
+    for image_id in chosen:
+        body = label(client, image_id, "roshni-pass2", "informative").json()
+    assert body["candidate"] is None and body["done"] == 4
+    # The first labeller's queue is unchanged.
+    first = client.get("/gold/next", params={"labeller": "roshni"}).json()
+    assert first["total"] == 8 and first["done"] == 7
+
+    current = store.current()
+    assert paired_labels(current, "roshni", "roshni-pass2") == [("informative", "informative")] * 4
+
+
+def test_a_repeat_pass_is_refused_when_it_cannot_be_made(tmp_path):
+    from app.gold.store import PassError
+
+    root = tmp_path / "gold"
+    ids = make_dataset(root)
+    store = GoldStore(root)
+    store.label(ids[0], "roshni", "decorative")
+
+    with pytest.raises(PassError, match="1 images; 2 are needed"):
+        store.create_pass("roshni-pass2", "roshni", count=2, seed=7)
+    with pytest.raises(PassError):
+        store.create_pass("roshni", "roshni", count=1, seed=7)
+    with pytest.raises(PassError):
+        store.create_pass("../escape", "roshni", count=1, seed=7)
+    store.create_pass("roshni-pass2", "roshni", count=1, seed=7)
+    with pytest.raises(PassError, match="already exists"):
+        store.create_pass("roshni-pass2", "roshni", count=1, seed=7)

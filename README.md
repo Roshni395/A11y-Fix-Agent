@@ -206,39 +206,65 @@ starting with `#` are comments), then:
 
 ```powershell
 $env:PYTHONPATH = "backend"
-.\venv\Scripts\python.exe -m app.gold.collect            # --target 300 --per-page 15
+.\venv\Scripts\python.exe -m app.gold.collect            # --target 360 --per-page 15 --seed 42
 .\venv\Scripts\python.exe -m app.gold.collect --report   # the report only
 ```
 
 Pages are opened one at a time, with the scanner's URL checks and proxy, and a pause of
-3 to 5 seconds between them. For each `<img>` with a human-written alt, or with `alt=""`,
-it saves the image file to `images/`, a screenshot of the element to `screenshots/`, and a
-line in `index.jsonl` with the page URL, the original alt and the same context the fixer
-gathers. These images are skipped:
+3 to 5 seconds between them. Images fall into three alt groups: no `alt` attribute,
+human-written alt, and `alt=""`. The site's alt is reference only, never a label.
 
-- images with no `alt` attribute
+On each page, up to 15 eligible images are picked at random. The seed is fixed, so the
+same seed picks the same images. The groups take turns, so a page gives each group an
+equal share where it has images of that group. A group the page lacks leaves its turns
+to the others. Each group is capped at a third of the target, and collection stops at
+the target.
+
+For each image it keeps, it saves:
+
+- the image file, to `images/`
+- a screenshot of the element, to `screenshots/`
+- a line in `index.jsonl` with the page URL, the site's alt and the same context the fixer gathers
+
+These images are skipped:
+
 - images smaller than 20px
 - hidden images, tracking pixels and blank placeholders
 - images from ad networks
 - images already collected (the same file on another page)
 - alt text that is generic ("image", "photo") or a file name
 
-It keeps at most 15 images per page and stops at the target. Each page and its skip
-counts go to `pages.jsonl`. Running it again continues where it stopped. At the end it
-prints candidates per site, human alt against `alt=""`, and skips by reason.
+Each page and its skip counts go to `pages.jsonl`. Running it again continues where it
+stopped. The report shows:
+
+- candidates per site and per alt group
+- skips by reason
+- once you have labelled, how the site's alt compares with your labels: `alt=""` labelled
+  non-decorative, human alt labelled decorative, and what no-alt images were labelled as
 
 **Label.** Open http://localhost:5173/label and enter your name. The page shows one image
-at a time, with its screenshot, the original alt and the context. The site's alt, `alt=""` included, is
-reference only, never the label: the role comes only from what a person chooses. Keys: `1` decorative,
+at a time, with its screenshot, the site's alt and the context. Keys: `1` decorative,
 `2` informative, `3` functional, `4` text-image, `5` complex, `S` skip, `Z` undo. Each
-label is saved with the name and a timestamp in `labels.jsonl`. No AI suggestion is shown,
-and nobody sees another person's labels. A second labeller enters a different name and
-gets their own queue.
+label is saved with the name and a timestamp in `labels.jsonl`. No AI suggestion is
+shown, and nobody sees another person's labels. A second labeller enters a different
+name and gets their own queue.
 
-**Agreement.** Cohen's kappa on the images both people labelled (skips left out):
+**Repeat pass.** To measure how consistent one labeller is, make a second pass over 50
+of their images in a new random order:
 
 ```powershell
-.\venv\Scripts\python.exe -m app.gold.kappa               # or --a Asha --b Ravi
+.\venv\Scripts\python.exe -m app.gold.passes --from roshni --name roshni-pass2   # --count 50 --seed 7
+```
+
+Then label at `/label` under the name `roshni-pass2`. Only those 50 images appear, and
+the first-pass labels are never shown.
+
+**Agreement.** Cohen's kappa on the images both labelled (skips left out), between two
+people or between two passes:
+
+```powershell
+.\venv\Scripts\python.exe -m app.gold.kappa                              # if there are exactly two labellers
+.\venv\Scripts\python.exe -m app.gold.kappa --a roshni --b roshni-pass2
 ```
 
 It also prints the confusion matrix and the label counts per class.

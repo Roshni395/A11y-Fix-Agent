@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Gallery</title></head>
+<body>
+  <main><h1>Gallery</h1><div id="grid"></div></main>
+  <script>
+    // 9 without alt, 9 with alt text and 2 with alt="", each a different picture.
+    const groups = [["missing", 9], ["text", 9], ["empty", 2]];
+    let n = 0;
+    for (const [group, count] of groups) {
+      for (let i = 0; i < count; i++, n++) {
+        const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'><rect width='40' height='40' fill='rgb(${n * 10},${200 - n * 5},90)'/></svg>`;
+        const img = document.createElement("img");
+        img.id = `${group}-${i}`;
+        img.width = img.height = 40;
+        img.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+        if (group === "text") img.alt = `Painting number ${i + 1}`;
+        if (group === "empty") img.alt = "";
+        grid.append(img);
+      }
+    }
+  </script>
+</body>
+</html>

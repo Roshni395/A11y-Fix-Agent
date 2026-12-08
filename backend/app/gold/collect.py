@@ -1,16 +1,22 @@
 """Collects candidate images for the gold dataset from public pages.
 
-Usage: python -m app.gold.collect [--urls FILE] [--target 300]
+Usage: python -m app.gold.collect [--urls FILE] [--target 360] [--seed 42]
 
 Each page in the URL file is opened like a scan, one at a time, with a pause between
-pages. Every <img> with a human-written alt, or with alt="", is saved with its image
-file, a screenshot of the element and the same context the fixer gathers. Results go
-to data/gold/: images/, screenshots/, index.jsonl (one line per candidate) and
-pages.jsonl (one line per page visited). Running it again carries on where it stopped.
+pages. Images fall into three alt groups: no alt attribute, human-written alt, and
+alt="". The site's alt is kept only as reference; it is never a label. On each page up
+to 15 eligible images are picked at random (fixed seed), shared out evenly between the
+groups the page has, and each group is capped at a third of the target overall.
+
+Each candidate is saved with its image file, a screenshot of the element and the same
+context the fixer gathers. Results go to data/gold/: images/, screenshots/, index.jsonl
+(one line per candidate) and pages.jsonl (one line per page visited). Running it again
+carries on where it stopped.
 """
 
 import argparse
 import json
+import math
 import random
 import re
 import time
@@ -26,14 +32,26 @@ from playwright.sync_api import ElementHandle, Error
 
 from app.config import Settings, get_settings
 from app.errors import ScanError
-from app.fixer.context import IS_COVERED, SHORT_TIMEOUT_MS, bring_into_view, gather_context
+from app.fixer.context import (
+    IS_COVERED,
+    SHORT_TIMEOUT_MS,
+    ElementContext,
+    bring_into_view,
+    gather_context,
+)
 from app.llm.base import image_type
 from app.scanner.session import PageSession, open_page
 
 MIN_SIZE = 20
 PER_PAGE = 15
-TARGET = 300
+TARGET = 360
+SEED = 42
 DELAY_SECONDS = (3.0, 5.0)
+
+# Alt groups, in the order they take turns on a page.
+MISSING, TEXT, EMPTY = "missing", "text", "empty"
+GROUPS = (MISSING, TEXT, EMPTY)
+GROUP_NAMES = {MISSING: "no alt", TEXT: "human alt", EMPTY: 'alt=""'}
 
 # Alt text that a tool or a template filled in, not a person.
 GENERIC_ALT = {
@@ -46,7 +64,6 @@ FILE_LIKE_ALT = re.compile(
 )
 
 # Why an image was not kept.
-NO_ALT = "no alt attribute"
 GENERIC = "generic or file-name alt"
 NOT_DISPLAYED = "not displayed"
 TOO_SMALL = f"smaller than {MIN_SIZE}px"
@@ -55,7 +72,8 @@ PLACEHOLDER = "blank placeholder"
 AD_NETWORK = "ad network"
 NO_FILE = "image file unavailable"
 DUPLICATE = "duplicate image"
-OVER_LIMIT = "over the per-page limit"
+NOT_SAMPLED = "not sampled (page has enough)"
+GROUP_FULL = "alt group already full"
 BROWSER_ERROR = "browser error"
 
 
@@ -81,6 +99,12 @@ def read_urls(path: Path) -> list[str]:
     return [line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")]
 
 
+def alt_group(alt: str | None) -> str:
+    if alt is None:
+        return MISSING
+    return TEXT if alt.strip() else EMPTY
+
+
 def is_generic_alt(alt: str, file_name: str) -> bool:
     text = alt.strip().lower()
     if text in GENERIC_ALT or FILE_LIKE_ALT.match(text):
@@ -102,48 +126,104 @@ def extension(data: bytes) -> str | None:
 
 
 @dataclass
+class Eligible:
+    element: ElementHandle
+    alt: str | None
+    group: str
+    context: ElementContext
+    box: dict
+    image_id: str
+    suffix: str
+
+
+@dataclass
 class PageResult:
     records: list[dict] = field(default_factory=list)
     skipped: Counter = field(default_factory=Counter)
 
 
+def page_rng(seed: int, page_url: str) -> random.Random:
+    # A string seed is hashed the same way on every run and machine.
+    return random.Random(f"{seed}:{page_url}")
+
+
 def collect_page(
-    session: PageSession, page_url: str, out: Path, seen: set[str], limit: int
+    session: PageSession,
+    page_url: str,
+    out: Path,
+    seen: set[str],
+    limit: int,
+    room: dict[str, int] | None = None,
+    seed: int = SEED,
 ) -> PageResult:
+    """Keeps up to limit images, picked at random and shared between the alt groups.
+
+    room is how many more each group may take overall.
+    """
+    room = dict(room) if room is not None else {group: limit for group in GROUPS}
     result = PageResult()
     elements = []
     for frame in session.page.frames:
         with suppress(Error):
             elements.extend(frame.query_selector_all("img"))
+    # Taking eligible images in a shuffled order is a random sample of them.
+    page_rng(seed, page_url).shuffle(elements)
+
+    pools: dict[str, list[Eligible]] = {group: [] for group in GROUPS}
+    page_ids: set[str] = set()
     for element in elements:
         try:
             alt = element.get_attribute("alt")
-            if alt is None:
-                outcome = NO_ALT
-            elif len(result.records) >= limit:
-                outcome = OVER_LIMIT
+            group = alt_group(alt)
+            if room[group] <= 0:
+                outcome = GROUP_FULL
+            elif len(pools[group]) >= min(room[group], limit):
+                # This group can never use more than it already has.
+                outcome = NOT_SAMPLED
             else:
-                outcome = _consider(session, element, alt, page_url, out, seen)
+                outcome = _evaluate(session, element, alt, seen | page_ids)
         except Error:
             outcome = BROWSER_ERROR
         if isinstance(outcome, str):
             result.skipped[outcome] += 1
         else:
-            result.records.append(outcome)
+            pools[outcome.group].append(outcome)
+            page_ids.add(outcome.image_id)
+
+    chosen = take_turns(pools, room, limit)
+    result.skipped[NOT_SAMPLED] += sum(map(len, pools.values())) - len(chosen)
+    for eligible in chosen:
+        result.records.append(_save(session, eligible, page_url, out))
+        seen.add(eligible.image_id)
+    result.skipped = +result.skipped
     return result
 
 
-def _consider(
-    session: PageSession,
-    element: ElementHandle,
-    alt: str,
-    page_url: str,
-    out: Path,
-    seen: set[str],
-) -> dict | str:
+def take_turns(
+    pools: dict[str, list[Eligible]], room: dict[str, int], limit: int
+) -> list[Eligible]:
+    """Groups take one image each in turn, so a page gives each group an equal share
+    where it has them; a group that runs out leaves its turns to the others."""
+    chosen: list[Eligible] = []
+    taken = Counter()
+    while len(chosen) < limit:
+        before = len(chosen)
+        for group in GROUPS:
+            if len(chosen) < limit and taken[group] < min(len(pools[group]), room[group]):
+                chosen.append(pools[group][taken[group]])
+                taken[group] += 1
+        if len(chosen) == before:
+            break
+    return chosen
+
+
+def _evaluate(
+    session: PageSession, element: ElementHandle, alt: str | None, seen: set[str]
+) -> Eligible | str:
     bring_into_view(element)
     context = gather_context(session, element, "gold")
-    if alt.strip() and is_generic_alt(alt, context.file_name):
+    group = alt_group(alt)
+    if group == TEXT and is_generic_alt(alt, context.file_name):
         return GENERIC
     box = element.bounding_box()
     if not box or box["width"] == 0 or box["height"] == 0:
@@ -163,29 +243,31 @@ def _consider(
     image_id = context.content_hash()[:16]
     if image_id in seen:
         return DUPLICATE
+    return Eligible(element, alt, group, context, box, image_id, suffix)
 
-    image_path = f"images/{image_id}.{suffix}"
+
+def _save(session: PageSession, eligible: Eligible, page_url: str, out: Path) -> dict:
+    image_id = eligible.image_id
+    image_path = f"images/{image_id}.{eligible.suffix}"
     (out / "images").mkdir(parents=True, exist_ok=True)
-    (out / image_path).write_bytes(data)
+    (out / image_path).write_bytes(eligible.context.source_bytes)
     screenshot_path = None
-    if shot := _screenshot(element):
+    if shot := _screenshot(eligible.element):
         screenshot_path = f"screenshots/{image_id}.png"
         (out / "screenshots").mkdir(parents=True, exist_ok=True)
         (out / screenshot_path).write_bytes(shot)
-
-    seen.add(image_id)
     return {
         "id": image_id,
         "page_url": page_url,
         "final_url": session.page.url,
         "site": site_of(page_url),
-        "alt": alt,
-        "alt_kind": "text" if alt.strip() else "empty",
+        "alt": eligible.alt,
+        "alt_kind": eligible.group,
         "image": image_path,
         "screenshot": screenshot_path,
-        "width": round(box["width"]),
-        "height": round(box["height"]),
-        "context": context.text_fields(),
+        "width": round(eligible.box["width"]),
+        "height": round(eligible.box["height"]),
+        "context": eligible.context.text_fields(),
         "collected_at": now(),
     }
 
@@ -193,6 +275,8 @@ def _consider(
 def _screenshot(element: ElementHandle) -> bytes | None:
     """The element as shown, unless something such as a popup covers it."""
     with suppress(Error):
+        # Other images were looked at since, so this one may be off screen again.
+        bring_into_view(element)
         if not element.evaluate(IS_COVERED):
             return element.screenshot(type="png", timeout=SHORT_TIMEOUT_MS)
     return None
@@ -213,12 +297,16 @@ def collect(
     out: Path,
     target: int = TARGET,
     per_page: int = PER_PAGE,
+    seed: int = SEED,
     delay: tuple[float, float] = DELAY_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
     log: Callable[[str], None] = print,
 ) -> None:
     index, pages = out / "index.jsonl", out / "pages.jsonl"
-    seen = {record["id"] for record in read_jsonl(index)}
+    records = read_jsonl(index)
+    seen = {record["id"] for record in records}
+    counts = Counter(record["alt_kind"] for record in records)
+    cap = math.ceil(target / len(GROUPS))
     visited = {page["url"] for page in read_jsonl(pages)}
     first = True
     for url in urls:
@@ -231,47 +319,54 @@ def collect(
             sleep(random.uniform(*delay))
         first = False
         visit = {"url": url, "site": site_of(url), "at": now()}
+        room = {group: cap - counts[group] for group in GROUPS}
         try:
             with open_page(url, settings) as session:
                 limit = min(per_page, target - len(seen))
-                result = collect_page(session, url, out, seen, limit)
+                result = collect_page(session, url, out, seen, limit, room, seed)
         except ScanError as error:
             append_jsonl(pages, {**visit, "status": "failed", "error": str(error)})
             log(f"FAILED  {url}: {error}")
             continue
         for record in result.records:
             append_jsonl(index, record)
+            counts[record["alt_kind"]] += 1
         append_jsonl(
             pages,
             {**visit, "status": "ok", "kept": len(result.records), "skipped": dict(result.skipped)},
         )
-        log(f"kept {len(result.records):>3}  total {len(seen):>4}  {url}")
+        groups = " ".join(f"{g}={counts[g]}" for g in GROUPS)
+        log(f"kept {len(result.records):>3}  total {len(seen):>4} ({groups})  {url}")
+    else:
+        if len(seen) < target:
+            log(f"Ran out of URLs at {len(seen)} candidates (target {target}).")
 
 
 def report(out: Path) -> str:
     records = read_jsonl(out / "index.jsonl")
     pages = read_jsonl(out / "pages.jsonl")
-    lines = [f"Candidates: {len(records)}"]
     kinds = Counter(record["alt_kind"] for record in records)
-    lines.append(f"  human alt text: {kinds['text']}   alt=\"\": {kinds['empty']}")
+    lines = [f"Candidates: {len(records)}", "  by alt group (reference only, not labels):"]
+    for group in GROUPS:
+        lines.append(f"    {GROUP_NAMES[group]:<10} {kinds[group]:>4}")
     with_shot = sum(1 for record in records if record["screenshot"])
     lines.append(f"  with element screenshot: {with_shot}")
 
-    lines += ["", f"{'Site':<40} {'cands':>5} {'text':>5} {'empty':>5}"]
+    header = "".join(f"{GROUP_NAMES[g]:>10}" for g in GROUPS)
+    lines += ["", f"{'Site':<34}{'cands':>6}{header}"]
     by_site: dict[str, Counter] = {}
     for record in records:
         by_site.setdefault(record["site"], Counter())[record["alt_kind"]] += 1
     for site, counts in sorted(by_site.items(), key=lambda item: -item[1].total()):
-        lines.append(
-            f"{site:<40} {counts.total():>5} {counts['text']:>5} {counts['empty']:>5}"
-        )
+        cells = "".join(f"{counts[g]:>10}" for g in GROUPS)
+        lines.append(f"{site:<34}{counts.total():>6}{cells}")
 
     skipped: Counter = Counter()
     for page in pages:
         skipped.update(page.get("skipped", {}))
     lines += ["", f"Skipped images: {skipped.total()}"]
     for reason, count in skipped.most_common():
-        lines.append(f"  {reason:<30} {count:>5}")
+        lines.append(f"  {reason:<32} {count:>5}")
 
     failed = [page for page in pages if page["status"] == "failed"]
     ok = sum(1 for page in pages if page["status"] == "ok")
@@ -292,18 +387,21 @@ def alt_against_labels(out: Path, records: list[dict]) -> list[str]:
         return [*lines, "  No labels yet."]
     for labeller, labels in sorted(current.items()):
         given = {i: e["label"] for i, e in labels.items() if e["label"] != "skip"}
-        empty = [label for i, label in given.items() if kind.get(i) == "empty"]
-        text = [label for i, label in given.items() if kind.get(i) == "text"]
-        not_decorative = Counter(label for label in empty if label != "decorative")
+        by_group = {g: [label for i, label in given.items() if kind.get(i) == g] for g in GROUPS}
+        pad = " " * (len(labeller) + 2)
+
+        not_decorative = Counter(label for label in by_group[EMPTY] if label != "decorative")
         detail = ", ".join(f"{label} {n}" for label, n in not_decorative.most_common())
         lines.append(
             f"  {labeller}: alt=\"\" labelled non-decorative: "
-            f"{not_decorative.total()} of {len(empty)}" + (f" ({detail})" if detail else "")
+            f"{not_decorative.total()} of {len(by_group[EMPTY])}"
+            + (f" ({detail})" if detail else "")
         )
-        decorative = sum(1 for label in text if label == "decorative")
-        lines.append(
-            f"  {' ' * len(labeller)}  human alt labelled decorative: {decorative} of {len(text)}"
-        )
+        decorative = sum(1 for label in by_group[TEXT] if label == "decorative")
+        lines.append(f"  {pad}human alt labelled decorative: {decorative} of {len(by_group[TEXT])}")
+        missing = Counter(by_group[MISSING])
+        spread = ", ".join(f"{label} {n}" for label, n in missing.most_common()) or "none yet"
+        lines.append(f"  {pad}no alt labelled as: {spread}")
     return lines
 
 
@@ -314,6 +412,7 @@ def main() -> None:
     parser.add_argument("--urls", type=Path, default=out / "urls.txt")
     parser.add_argument("--target", type=int, default=TARGET)
     parser.add_argument("--per-page", type=int, default=PER_PAGE)
+    parser.add_argument("--seed", type=int, default=SEED)
     parser.add_argument("--min-delay", type=float, default=DELAY_SECONDS[0])
     parser.add_argument("--max-delay", type=float, default=DELAY_SECONDS[1])
     parser.add_argument("--report", action="store_true", help="only print the report")
@@ -325,6 +424,7 @@ def main() -> None:
             out,
             target=args.target,
             per_page=args.per_page,
+            seed=args.seed,
             delay=(args.min_delay, args.max_delay),
         )
     print(report(out))

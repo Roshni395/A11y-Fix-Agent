@@ -4,6 +4,9 @@ Each line is an event: a label (or skip) given by a labeller, or an undo of that
 labeller's latest label. Replaying the log gives every labeller's current labels.
 """
 
+import json
+import random
+import re
 import threading
 from collections import defaultdict
 from pathlib import Path
@@ -22,6 +25,14 @@ class NothingToUndo(Exception):
     pass
 
 
+class PassError(Exception):
+    pass
+
+
+# A pass name becomes a file name.
+PASS_NAME = re.compile(r"^[\w-]{1,40}$")
+
+
 class GoldStore:
     def __init__(self, root: Path):
         self.root = root
@@ -33,6 +44,50 @@ class GoldStore:
 
     def candidate(self, image_id: str) -> dict | None:
         return next((c for c in self.candidates() if c["id"] == image_id), None)
+
+    def pass_path(self, labeller: str) -> Path | None:
+        return self.root / "passes" / f"{labeller}.json" if PASS_NAME.match(labeller) else None
+
+    def queue(self, labeller: str) -> list[dict]:
+        """What this labeller labels, in order: a pass's own list if one was made for
+        that name, otherwise every candidate."""
+        path = self.pass_path(labeller)
+        if path is None or not path.is_file():
+            return self.candidates()
+        by_id = {c["id"]: c for c in self.candidates()}
+        ids = json.loads(path.read_text(encoding="utf-8"))["image_ids"]
+        return [by_id[image_id] for image_id in ids if image_id in by_id]
+
+    def create_pass(self, name: str, source: str, count: int, seed: int) -> list[str]:
+        """A repeat pass over count images that source labelled, in a new random order.
+
+        The repeat labeller never sees the first labels: each labeller only ever
+        sees their own.
+        """
+        path = self.pass_path(name)
+        if path is None or name == source:
+            raise PassError(f"Choose a pass name other than {source!r}: letters, digits, - or _.")
+        if path.is_file():
+            raise PassError(f"Pass {name!r} already exists; delete {path} to make it again.")
+        if self.current().get(name):
+            raise PassError(f"{name!r} has already labelled images under that name.")
+        labelled = sorted(
+            image_id
+            for image_id, event in self.current().get(source, {}).items()
+            if event["label"] != "skip"
+        )
+        if len(labelled) < count:
+            raise PassError(f"{source} has labelled {len(labelled)} images; {count} are needed.")
+        ids = random.Random(seed).sample(labelled, count)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(
+                {"name": name, "source": source, "seed": seed, "created_at": now(), "image_ids": ids},
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        return ids
 
     def _stacks(self) -> dict[str, list[dict]]:
         stacks: dict[str, list[dict]] = defaultdict(list)
@@ -52,7 +107,7 @@ class GoldStore:
         }
 
     def progress(self, labeller: str) -> dict:
-        candidates = self.candidates()
+        candidates = self.queue(labeller)
         mine = self.current().get(labeller, {})
         pending = [c for c in candidates if c["id"] not in mine]
         return {
