@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Feed</title></head>
+<body>
+  <main><h1>Feed</h1><div id="feed" style="height: 2000px"></div></main>
+  <script>
+    // An endless feed: every scroll adds more page below.
+    addEventListener("scroll", () => {
+      feed.style.height = `${parseInt(feed.style.height) + 2000}px`;
+    });
+  </script>
+</body>
+</html>

@@ -1,12 +1,14 @@
 """Collects candidate images for the gold dataset from public pages.
 
 Usage: python -m app.gold.collect [--urls FILE] [--target 360] [--seed 42]
+                                  [--trim] [--revisit]
 
 Each page in the URL file is opened like a scan, one at a time, with a pause between
 pages. Images fall into three alt groups: no alt attribute, human-written alt, and
 alt="". The site's alt is kept only as reference; it is never a label. On each page up
 to 15 eligible images are picked at random (fixed seed), shared out evenly between the
-groups the page has, and each group is capped at a third of the target overall.
+groups the page has. Each group is capped at a third of the target overall, and at
+15 per site. Each page is scrolled to the bottom first, so lazy-loaded images appear.
 
 Each candidate is saved with its image file, a screenshot of the element and the same
 context the fixer gathers. Results go to data/gold/: images/, screenshots/, index.jsonl
@@ -17,12 +19,13 @@ carries on where it stopped.
 import argparse
 import json
 import math
+import os
 import random
 import re
 import time
 from collections import Counter
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -40,10 +43,11 @@ from app.fixer.context import (
     gather_context,
 )
 from app.llm.base import image_type
-from app.scanner.session import PageSession, open_page
+from app.scanner.session import PageSession, open_page, scroll_through
 
 MIN_SIZE = 20
 PER_PAGE = 15
+PER_SITE = 15
 TARGET = 360
 SEED = 42
 DELAY_SECONDS = (3.0, 5.0)
@@ -75,6 +79,47 @@ DUPLICATE = "duplicate image"
 NOT_SAMPLED = "not sampled (page has enough)"
 GROUP_FULL = "alt group already full"
 BROWSER_ERROR = "browser error"
+
+
+class CollectorBusy(Exception):
+    """Another collector is writing to the same folder."""
+
+
+@contextmanager
+def collect_lock(out: Path) -> Iterator[None]:
+    """Only one collector per folder: two would each keep their own idea of what is
+    collected and write duplicates. The OS drops the lock if the process dies."""
+    out.mkdir(parents=True, exist_ok=True)
+    with (out / ".collect.lock").open("a+b") as file:
+        try:
+            _lock_file(file.fileno())
+        except OSError:
+            raise CollectorBusy(f"Another collector is running on {out}.") from None
+        try:
+            yield
+        finally:
+            _unlock_file(file.fileno())
+
+
+if os.name == "nt":
+    import msvcrt
+
+    def _lock_file(fd: int) -> None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+
+    def _unlock_file(fd: int) -> None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def _lock_file(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def _unlock_file(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 def gold_dir(settings: Settings) -> Path:
@@ -291,13 +336,21 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def collect(
+def collect(*args, **kwargs) -> None:
+    out = args[2] if len(args) > 2 else kwargs["out"]
+    with collect_lock(out):
+        _collect(*args, **kwargs)
+
+
+def _collect(
     urls: list[str],
     settings: Settings,
     out: Path,
     target: int = TARGET,
     per_page: int = PER_PAGE,
+    per_site: int = PER_SITE,
     seed: int = SEED,
+    revisit: bool = False,
     delay: tuple[float, float] = DELAY_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
     log: Callable[[str], None] = print,
@@ -306,8 +359,10 @@ def collect(
     records = read_jsonl(index)
     seen = {record["id"] for record in records}
     counts = Counter(record["alt_kind"] for record in records)
+    by_site = Counter((record["site"], record["alt_kind"]) for record in records)
     cap = math.ceil(target / len(GROUPS))
-    visited = {page["url"] for page in read_jsonl(pages)}
+    # A revisit looks at every page again; images already kept count as duplicates.
+    visited = set() if revisit else {page["url"] for page in read_jsonl(pages)}
     first = True
     for url in urls:
         if len(seen) >= target:
@@ -318,10 +373,16 @@ def collect(
         if not first:
             sleep(random.uniform(*delay))
         first = False
-        visit = {"url": url, "site": site_of(url), "at": now()}
-        room = {group: cap - counts[group] for group in GROUPS}
+        site = site_of(url)
+        visit = {"url": url, "site": site, "at": now()}
+        room = {
+            group: min(cap - counts[group], per_site - by_site[(site, group)])
+            for group in GROUPS
+        }
         try:
             with open_page(url, settings) as session:
+                if warning := scroll_through(session.page):
+                    visit["warning"] = warning
                 limit = min(per_page, target - len(seen))
                 result = collect_page(session, url, out, seen, limit, room, seed)
         except ScanError as error:
@@ -331,6 +392,7 @@ def collect(
         for record in result.records:
             append_jsonl(index, record)
             counts[record["alt_kind"]] += 1
+            by_site[(site, record["alt_kind"])] += 1
         append_jsonl(
             pages,
             {**visit, "status": "ok", "kept": len(result.records), "skipped": dict(result.skipped)},
@@ -340,6 +402,45 @@ def collect(
     else:
         if len(seen) < target:
             log(f"Ran out of URLs at {len(seen)} candidates (target {target}).")
+
+
+def trim_to_site_cap(out: Path, per_site: int = PER_SITE, seed: int = SEED) -> list[dict]:
+    """Keeps a random per_site of each site's alt group, removing the rest and their
+    files. Refused if a removed image has been labelled. Returns what was removed."""
+    from app.gold.store import GoldStore
+
+    index = out / "index.jsonl"
+    records = read_jsonl(index)
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for record in records:
+        groups.setdefault((record["site"], record["alt_kind"]), []).append(record)
+    removed = []
+    for (site, group), members in sorted(groups.items()):
+        if len(members) > per_site:
+            rng = random.Random(f"{seed}:{site}:{group}")
+            keep = {r["id"] for r in rng.sample(members, per_site)}
+            removed += [r for r in members if r["id"] not in keep]
+    if not removed:
+        return []
+    gone = {r["id"] for r in removed}
+    labelled = {
+        image_id for labels in GoldStore(out).current().values() for image_id in labels
+    }
+    if gone & labelled:
+        raise ValueError(f"{len(gone & labelled)} of the images to trim are already labelled.")
+    kept = [r for r in records if r["id"] not in gone]
+    index.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in kept), encoding="utf-8"
+    )
+    for record in removed:
+        for key in ("image", "screenshot"):
+            if record[key]:
+                (out / record[key]).unlink(missing_ok=True)
+        append_jsonl(
+            out / "trimmed.jsonl",
+            {"id": record["id"], "site": record["site"], "alt_kind": record["alt_kind"], "at": now()},
+        )
+    return removed
 
 
 def report(out: Path) -> str:
@@ -364,13 +465,18 @@ def report(out: Path) -> str:
     skipped: Counter = Counter()
     for page in pages:
         skipped.update(page.get("skipped", {}))
+    if trimmed := read_jsonl(out / "trimmed.jsonl"):
+        skipped["trimmed to the per-site cap"] = len(trimmed)
     lines += ["", f"Skipped images: {skipped.total()}"]
     for reason, count in skipped.most_common():
         lines.append(f"  {reason:<32} {count:>5}")
 
     failed = [page for page in pages if page["status"] == "failed"]
     ok = sum(1 for page in pages if page["status"] == "ok")
-    lines += ["", f"Pages: {ok} loaded, {len(failed)} failed"]
+    lines += ["", f"Page visits: {ok} loaded, {len(failed)} failed"]
+    for page in pages:
+        if page.get("warning"):
+            lines.append(f"  {page['url']}: {page['warning']}")
     for page in failed:
         lines.append(f"  {page['url']}\n    {page['error']}")
     return "\n".join(lines + ["", *alt_against_labels(out, records)])
@@ -412,11 +518,22 @@ def main() -> None:
     parser.add_argument("--urls", type=Path, default=out / "urls.txt")
     parser.add_argument("--target", type=int, default=TARGET)
     parser.add_argument("--per-page", type=int, default=PER_PAGE)
+    parser.add_argument("--per-site", type=int, default=PER_SITE)
     parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument(
+        "--trim", action="store_true", help="first cut each site's alt groups to --per-site"
+    )
+    parser.add_argument(
+        "--revisit", action="store_true", help="visit pages again, even ones already visited"
+    )
     parser.add_argument("--min-delay", type=float, default=DELAY_SECONDS[0])
     parser.add_argument("--max-delay", type=float, default=DELAY_SECONDS[1])
     parser.add_argument("--report", action="store_true", help="only print the report")
     args = parser.parse_args()
+    if args.trim:
+        with collect_lock(out):
+            removed = trim_to_site_cap(out, args.per_site, args.seed)
+        print(f"Trimmed {len(removed)} candidates to {args.per_site} per site and alt group.")
     if not args.report:
         collect(
             read_urls(args.urls),
@@ -424,7 +541,9 @@ def main() -> None:
             out,
             target=args.target,
             per_page=args.per_page,
+            per_site=args.per_site,
             seed=args.seed,
+            revisit=args.revisit,
             delay=(args.min_delay, args.max_delay),
         )
     print(report(out))

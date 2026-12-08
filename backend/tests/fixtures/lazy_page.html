@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Long article</title></head>
+<body>
+  <main>
+    <h1>Long article</h1>
+    <div style="height: 4000px">A long read.</div>
+    <div id="more"></div>
+  </main>
+  <script>
+    // Like a lazy-loaded section: its images only exist once the reader gets near it.
+    let loaded = false;
+    addEventListener("scroll", () => {
+      if (loaded || scrollY + innerHeight < document.body.scrollHeight - 500) return;
+      loaded = true;
+      const svg = (fill) => `data:image/svg+xml,${encodeURIComponent(
+        `<svg xmlns='http://www.w3.org/2000/svg' width='60' height='60'><rect width='60' height='60' fill='${fill}'/></svg>`)}`;
+      more.innerHTML = `<img id="late" width="60" height="60" src="${svg("orange")}">` +
+        `<img id="late-alt" alt="A lighthouse at dusk" width="60" height="60" src="${svg("indigo")}">`;
+    });
+  </script>
+</body>
+</html>

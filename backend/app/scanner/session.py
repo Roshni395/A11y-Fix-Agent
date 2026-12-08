@@ -168,3 +168,52 @@ def _check_response(response: Response | None, page: Page) -> None:
         )
     if status >= 400:
         raise PageHTTPError(f"The page returned HTTP {status}.")
+
+
+SCROLL_STEP_MS = 250
+SCROLL_MAX_STEPS = 40
+SCROLL_SETTLE_MS = 3000
+
+# Scrolls a screen at a time until the page stops moving, then back to the top.
+SCROLL_THROUGH = """async ({ stepMs, maxSteps }) => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const root = document.scrollingElement || document.documentElement;
+  let steps = 0;
+  let reachedEnd = false;
+  while (steps < maxSteps) {
+    const before = root.scrollTop;
+    window.scrollBy(0, window.innerHeight);
+    await sleep(stepMs);
+    steps++;
+    if (root.scrollTop === before) {
+      reachedEnd = true;
+      break;
+    }
+  }
+  window.scrollTo(0, 0);
+  return { steps, reachedEnd };
+}"""
+
+
+def scroll_through(page: Page) -> str | None:
+    """Scrolls to the bottom so lazy-loaded content appears. Returns a warning, if any.
+
+    Bounded: a page that keeps growing, such as an infinite feed, stops after
+    SCROLL_MAX_STEPS screens.
+    """
+    try:
+        result = page.evaluate(
+            SCROLL_THROUGH, {"stepMs": SCROLL_STEP_MS, "maxSteps": SCROLL_MAX_STEPS}
+        )
+    except Error as error:
+        return f"Could not scroll the page: {error.message.splitlines()[0]}"
+    try:
+        page.wait_for_load_state("networkidle", timeout=SCROLL_SETTLE_MS)
+    except (Error, TimeoutError):
+        pass
+    if not result["reachedEnd"]:
+        return (
+            f"Stopped scrolling after {SCROLL_MAX_STEPS} screens; "
+            "the page may load more content further down."
+        )
+    return None

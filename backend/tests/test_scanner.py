@@ -39,3 +39,20 @@ def test_scans_inside_iframes(fixture_url, settings):
 
     selectors = [n.selector for v in result.violations for n in v.nodes]
     assert any(s.startswith("#child >>> ") for s in selectors)
+
+
+def test_scrolls_to_the_bottom_so_lazy_content_is_scanned(fixture_url, settings):
+    result = scan_page(f"{fixture_url}/lazy_page.html", settings)
+
+    image_alt = next(v for v in result.violations if v.rule_id == "image-alt")
+    assert [n.selector for n in image_alt.nodes] == ["#late"]
+    assert result.warnings == []
+
+
+def test_scrolling_an_endless_page_stops_with_a_warning(fixture_url, settings, monkeypatch):
+    from app.scanner import session
+
+    monkeypatch.setattr(session, "SCROLL_MAX_STEPS", 5)
+    result = scan_page(f"{fixture_url}/endless_page.html", settings)
+
+    assert any("Stopped scrolling after 5 screens" in w for w in result.warnings)

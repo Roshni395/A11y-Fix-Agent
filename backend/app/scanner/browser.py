@@ -7,7 +7,7 @@ from app.config import Settings
 from app.models import Violation
 from app.scanner.axe import FRAME_TIMEOUT_MS, INJECT_AXE, RUN_AXE, WCAG_TAGS
 from app.scanner.results import to_violations
-from app.scanner.session import open_page
+from app.scanner.session import open_page, scroll_through
 
 
 @dataclass
@@ -26,6 +26,9 @@ def scan_page(url: str, settings: Settings) -> ScanResult:
     timeout_ms = settings.scan_timeout_seconds * 1000
     with open_page(url, settings) as session:
         page, warnings = session.page, session.warnings
+        # Lazy-loaded images and sections only exist once scrolled to.
+        if warning := scroll_through(page):
+            warnings.append(warning)
         page_html = page.content()
         axe = run_axe(page, timeout_ms)
         # Taken after the audit because a full-page capture resizes the viewport.

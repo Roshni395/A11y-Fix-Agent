@@ -2,7 +2,9 @@
 
 Audits websites for WCAG accessibility violations and proposes fixes with an AI agent.
 
-The scanner loads a page in headless Chromium, runs
+The scanner loads a page in headless Chromium and scrolls it to the bottom, so that
+lazy-loaded images and sections are there. It stops after 40 screens on a page that
+keeps growing, and adds a warning. Then it runs
 [axe-core](https://github.com/dequelabs/axe-core) with the WCAG 2.0, 2.1 and 2.2 A/AA
 rules, and stores the results in SQLite with a snapshot of the page. The fix agent
 reopens a scanned page, writes fixes with Gemini or Groq, and checks each one with axe.
@@ -206,19 +208,28 @@ starting with `#` are comments), then:
 
 ```powershell
 $env:PYTHONPATH = "backend"
-.\venv\Scripts\python.exe -m app.gold.collect            # --target 360 --per-page 15 --seed 42
+.\venv\Scripts\python.exe -m app.gold.collect            # --target 360 --per-page 15 --per-site 15 --seed 42
 .\venv\Scripts\python.exe -m app.gold.collect --report   # the report only
+.\venv\Scripts\python.exe -m app.gold.collect --trim     # first cut each site's groups to --per-site
+.\venv\Scripts\python.exe -m app.gold.collect --revisit  # visit pages again, even ones already visited
 ```
 
 Pages are opened one at a time, with the scanner's URL checks and proxy, and a pause of
-3 to 5 seconds between them. Images fall into three alt groups: no `alt` attribute,
+3 to 5 seconds between them. Each page is scrolled to the bottom first, like a scan.
+Only one collector can run on the folder at a time. Images fall into three alt groups: no `alt` attribute,
 human-written alt, and `alt=""`. The site's alt is reference only, never a label.
 
 On each page, up to 15 eligible images are picked at random. The seed is fixed, so the
 same seed picks the same images. The groups take turns, so a page gives each group an
 equal share where it has images of that group. A group the page lacks leaves its turns
-to the others. Each group is capped at a third of the target, and collection stops at
-the target.
+to the others. Each group is capped at a third of the target, and at 15 per site, so
+one site cannot fill a group. Collection stops at the target.
+
+`--trim` applies the per-site cap to images already collected. It keeps a random 15 of
+each site's group, with the seed, and deletes the rest with their files. It refuses if
+any of the images it would remove are labelled. `--revisit` looks at every page again,
+which picks up images a page did not show before. Images already kept count as
+duplicates.
 
 For each image it keeps, it saves:
 

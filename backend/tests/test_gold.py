@@ -412,3 +412,86 @@ def test_a_repeat_pass_is_refused_when_it_cannot_be_made(tmp_path):
     store.create_pass("roshni-pass2", "roshni", count=1, seed=7)
     with pytest.raises(PassError, match="already exists"):
         store.create_pass("roshni-pass2", "roshni", count=1, seed=7)
+
+
+# --- scrolling, per-site cap, trim and revisit ----------------------------------
+
+
+def test_lazy_loaded_images_are_collected(fixture_url, settings, tmp_path):
+    records, pages = run([f"{fixture_url}/lazy_page.html"], settings, tmp_path)
+
+    assert sorted(kept_ids(records)) == ["late", "late-alt"]
+    assert "warning" not in pages[0]
+
+
+def test_each_alt_group_is_capped_per_site(fixture_url, settings, tmp_path):
+    urls = [f"{fixture_url}/gold_many.html", f"{fixture_url}/gold_page.html"]
+    records, _ = run(urls, settings, tmp_path, per_site=2)
+
+    # Both pages are on the same site, 127.0.0.1.
+    counts = {g: sum(r["alt_kind"] == g for r in records) for g in ("missing", "text", "empty")}
+    assert counts == {"missing": 2, "text": 2, "empty": 2}
+
+
+def test_revisit_looks_at_pages_again_without_duplicates(fixture_url, settings, tmp_path):
+    url = f"{fixture_url}/gold_many.html"
+    first, _ = run([url], settings, tmp_path, per_page=3)
+
+    records, pages = run([url], settings, tmp_path, per_page=3, revisit=True)
+
+    assert len(pages) == 2 and len(records) == 6
+    assert len({r["id"] for r in records}) == 6
+    assert pages[1]["skipped"][collector.DUPLICATE] >= 1
+    assert records[:3] == first
+
+
+def test_trim_keeps_a_random_few_per_site_and_group(tmp_path):
+    from app.gold.collect import trim_to_site_cap
+
+    root = tmp_path / "gold"
+    ids = make_dataset(root, count=8)  # example.com: 1 alt="", 7 human alt
+
+    removed = trim_to_site_cap(root, per_site=3, seed=42)
+
+    kept = read_jsonl(root / "index.jsonl")
+    assert len(removed) == 4 and len(kept) == 4
+    assert sum(r["alt_kind"] == "text" for r in kept) == 3
+    for record in removed:
+        assert not (root / record["image"]).exists()
+    assert all((root / r["image"]).exists() for r in kept)
+    assert "trimmed to the per-site cap" in report(root)
+
+    # The same seed trims the same way.
+    other = tmp_path / "other"
+    make_dataset(other, count=8)
+    trim_to_site_cap(other, per_site=3, seed=42)
+    assert [r["id"] for r in read_jsonl(other / "index.jsonl")] == [r["id"] for r in kept]
+    assert trim_to_site_cap(root, per_site=3, seed=42) == []
+    assert set(ids) >= {r["id"] for r in kept}
+
+
+def test_trim_refuses_to_remove_labelled_images(tmp_path):
+    from app.gold.collect import trim_to_site_cap
+
+    root = tmp_path / "gold"
+    ids = make_dataset(root, count=8)
+    store = GoldStore(root)
+    for image_id in ids:
+        store.label(image_id, "roshni", "informative")
+
+    with pytest.raises(ValueError, match="already labelled"):
+        trim_to_site_cap(root, per_site=3)
+    assert len(read_jsonl(root / "index.jsonl")) == 8
+
+
+def test_only_one_collector_at_a_time(fixture_url, settings, tmp_path):
+    from app.gold.collect import CollectorBusy, collect_lock
+
+    with collect_lock(tmp_path):
+        with pytest.raises(CollectorBusy):
+            run([f"{fixture_url}/gold_page.html"], settings, tmp_path)
+    assert not (tmp_path / "index.jsonl").exists()
+
+    # Free again once the first one is done.
+    records, _ = run([f"{fixture_url}/gold_page.html"], settings, tmp_path)
+    assert records
