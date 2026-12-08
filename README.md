@@ -228,7 +228,8 @@ counts go to `pages.jsonl`. Running it again continues where it stopped. At the 
 prints candidates per site, human alt against `alt=""`, and skips by reason.
 
 **Label.** Open http://localhost:5173/label and enter your name. The page shows one image
-at a time, with its screenshot, the original alt and the context. Keys: `1` decorative,
+at a time, with its screenshot, the original alt and the context. The site's alt, `alt=""` included, is
+reference only, never the label: the role comes only from what a person chooses. Keys: `1` decorative,
 `2` informative, `3` functional, `4` text-image, `5` complex, `S` skip, `Z` undo. Each
 label is saved with the name and a timestamp in `labels.jsonl`. No AI suggestion is shown,
 and nobody sees another person's labels. A second labeller enters a different name and

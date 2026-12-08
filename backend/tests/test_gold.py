@@ -280,3 +280,22 @@ def test_pairs_use_only_images_both_labelled_and_leave_out_skips():
         ("decorative", "decorative"),
         ("complex", "text-image"),
     ]
+
+
+def test_report_compares_site_alt_with_human_labels(tmp_path):
+    root = tmp_path / "gold"
+    ids = make_dataset(root)  # ids[0] has alt="", the others human alt
+    store = GoldStore(root)
+    assert "No labels yet." in report(root)
+
+    store.label(ids[0], "Asha", "informative")
+    store.label(ids[1], "Asha", "decorative")
+    store.label(ids[2], "Asha", "skip")
+    store.label(ids[0], "Ravi", "decorative")
+
+    text = report(root)
+    assert 'Asha: alt="" labelled non-decorative: 1 of 1 (informative 1)' in text
+    assert "human alt labelled decorative: 1 of 1" in text
+    assert 'Ravi: alt="" labelled non-decorative: 0 of 1' in text
+    # The site's alt is never turned into a label.
+    assert set(store.current()) == {"Asha", "Ravi"}

@@ -77,7 +77,7 @@ test.each([
   await userEvent.keyboard(key);
 
   expect(api.labelGold).toHaveBeenCalledWith("a", "Asha", label);
-  expect(await screen.findByText(/empty \(marked decorative by the site\)/)).toBeInTheDocument();
+  expect(await screen.findByText('empty (alt="")')).toBeInTheDocument();
 });
 
 test("z undoes the last label", async () => {

@@ -278,7 +278,33 @@ def report(out: Path) -> str:
     lines += ["", f"Pages: {ok} loaded, {len(failed)} failed"]
     for page in failed:
         lines.append(f"  {page['url']}\n    {page['error']}")
-    return "\n".join(lines)
+    return "\n".join(lines + ["", *alt_against_labels(out, records)])
+
+
+def alt_against_labels(out: Path, records: list[dict]) -> list[str]:
+    """How the site's alt compares with the role people gave. The alt is never a label."""
+    from app.gold.store import GoldStore
+
+    kind = {record["id"]: record["alt_kind"] for record in records}
+    current = GoldStore(out).current()
+    lines = ["Site alt against human labels (skips left out)"]
+    if not any(current.values()):
+        return [*lines, "  No labels yet."]
+    for labeller, labels in sorted(current.items()):
+        given = {i: e["label"] for i, e in labels.items() if e["label"] != "skip"}
+        empty = [label for i, label in given.items() if kind.get(i) == "empty"]
+        text = [label for i, label in given.items() if kind.get(i) == "text"]
+        not_decorative = Counter(label for label in empty if label != "decorative")
+        detail = ", ".join(f"{label} {n}" for label, n in not_decorative.most_common())
+        lines.append(
+            f"  {labeller}: alt=\"\" labelled non-decorative: "
+            f"{not_decorative.total()} of {len(empty)}" + (f" ({detail})" if detail else "")
+        )
+        decorative = sum(1 for label in text if label == "decorative")
+        lines.append(
+            f"  {' ' * len(labeller)}  human alt labelled decorative: {decorative} of {len(text)}"
+        )
+    return lines
 
 
 def main() -> None:

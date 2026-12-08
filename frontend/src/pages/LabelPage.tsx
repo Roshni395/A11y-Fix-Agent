@@ -193,7 +193,7 @@ export default function LabelPage() {
             <dt className="font-medium">Original alt</dt>
             <dd>
               {candidate.alt_kind === "empty" ? (
-                <span className="italic text-slate-600">empty (marked decorative by the site)</span>
+                <span className="italic text-slate-600">empty (alt="")</span>
               ) : (
                 <q>{candidate.alt}</q>
               )}
