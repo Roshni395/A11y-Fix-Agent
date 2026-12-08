@@ -12,6 +12,7 @@ from app.config import Settings, get_settings
 from app.db import get_session
 from app import review
 from app.errors import JobRunning, ScanError
+from app.gold.api import router as gold_router
 from app.jobs import current_state, runner
 from app.llm.base import LLMProvider
 from app.llm.provider import get_provider
@@ -30,6 +31,7 @@ from app.scanner import scan_page
 from app.snapshots import save_screenshot
 
 app = FastAPI(title="A11y Fix Agent")
+app.include_router(gold_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().frontend_origins,

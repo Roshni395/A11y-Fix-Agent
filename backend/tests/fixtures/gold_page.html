@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>River trip</title></head>
+<body>
+  <main>
+    <h1>Our river trip</h1>
+    <figure>
+      <img id="text" alt="Two kayaks on a calm river" width="80" height="80" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Crect width='80' height='80' fill='red'/%3E%3C/svg%3E">
+      <figcaption>Day one on the water.</figcaption>
+    </figure>
+    <p>We paddled for six hours before reaching the camp.
+      <img id="empty" alt="" width="60" height="60" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60'%3E%3Crect width='60' height='60' fill='blue'/%3E%3C/svg%3E">
+    </p>
+    <img id="missing" width="50" height="50" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='50'%3E%3Crect width='50' height='50' fill='green'/%3E%3C/svg%3E">
+    <img id="pixel" alt="" width="1" height="1" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E%3C/svg%3E">
+    <img id="small" alt="Tiny star" width="10" height="10" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10' fill='gold'/%3E%3C/svg%3E">
+    <img id="filename" alt="IMG_2041.jpg" width="40" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='teal'/%3E%3C/svg%3E">
+    <img id="generic" alt="Image" width="40" height="40" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='navy'/%3E%3C/svg%3E">
+    <img id="hidden" alt="Map" style="display:none" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Crect width='40' height='40' fill='olive'/%3E%3C/svg%3E">
+    <img id="dup" alt="The same kayaks again" width="80" height="80" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80'%3E%3Crect width='80' height='80' fill='red'/%3E%3C/svg%3E">
+    <img id="ad" alt="Buy now" width="80" height="80">
+  </main>
+  <script>
+    document.getElementById("ad").src = `http://localhost:${location.port}/banner.svg`;
+  </script>
+</body>
+</html>

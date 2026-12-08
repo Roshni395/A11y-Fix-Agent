@@ -124,3 +124,24 @@ export const getFixes = (scanId: number) => request<Fix[]>(`/scan/${scanId}/fixe
 export const approveFix = (id: number) => post<Fix>(`/fixes/${id}/approve`);
 export const rejectFix = (id: number) => post<Fix>(`/fixes/${id}/reject`);
 export const editFix = (id: number, text: string) => post<Fix>(`/fixes/${id}/edit`, { text });
+
+export const GOLD_LABELS = ["decorative", "informative", "functional", "text-image", "complex"] as const;
+export type GoldLabel = (typeof GOLD_LABELS)[number] | "skip";
+export type GoldCandidate = {
+  id: string;
+  page_url: string;
+  alt: string;
+  alt_kind: "text" | "empty";
+  width: number;
+  height: number;
+  context: Record<string, string>;
+  image_url: string;
+  screenshot_url: string | null;
+};
+export type GoldState = { candidate: GoldCandidate | null; done: number; total: number };
+
+export const getNextGold = (labeller: string) =>
+  request<GoldState>(`/gold/next?labeller=${encodeURIComponent(labeller)}`);
+export const labelGold = (imageId: string, labeller: string, label: GoldLabel) =>
+  post<GoldState>("/gold/labels", { image_id: imageId, labeller, label });
+export const undoGold = (labeller: string) => post<GoldState>("/gold/undo", { labeller });

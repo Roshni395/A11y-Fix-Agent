@@ -196,6 +196,52 @@ Open http://localhost:5173. Scan a URL, start a fix job, then review each fix. S
 `VITE_API_URL` if the backend is not on `http://127.0.0.1:8000`. Frontend tests:
 `npm test` in `frontend/`.
 
+## Gold dataset
+
+A set of real images labelled by people, used to measure how well the agent classifies
+images. Everything lives in `data/gold/`, which is not committed.
+
+**Collect.** List public content pages in `data/gold/urls.txt`, one per line (lines
+starting with `#` are comments), then:
+
+```powershell
+$env:PYTHONPATH = "backend"
+.\venv\Scripts\python.exe -m app.gold.collect            # --target 300 --per-page 15
+.\venv\Scripts\python.exe -m app.gold.collect --report   # the report only
+```
+
+Pages are opened one at a time, with the scanner's URL checks and proxy, and a pause of
+3 to 5 seconds between them. For each `<img>` with a human-written alt, or with `alt=""`,
+it saves the image file to `images/`, a screenshot of the element to `screenshots/`, and a
+line in `index.jsonl` with the page URL, the original alt and the same context the fixer
+gathers. These images are skipped:
+
+- images with no `alt` attribute
+- images smaller than 20px
+- hidden images, tracking pixels and blank placeholders
+- images from ad networks
+- images already collected (the same file on another page)
+- alt text that is generic ("image", "photo") or a file name
+
+It keeps at most 15 images per page and stops at the target. Each page and its skip
+counts go to `pages.jsonl`. Running it again continues where it stopped. At the end it
+prints candidates per site, human alt against `alt=""`, and skips by reason.
+
+**Label.** Open http://localhost:5173/label and enter your name. The page shows one image
+at a time, with its screenshot, the original alt and the context. Keys: `1` decorative,
+`2` informative, `3` functional, `4` text-image, `5` complex, `S` skip, `Z` undo. Each
+label is saved with the name and a timestamp in `labels.jsonl`. No AI suggestion is shown,
+and nobody sees another person's labels. A second labeller enters a different name and
+gets their own queue.
+
+**Agreement.** Cohen's kappa on the images both people labelled (skips left out):
+
+```powershell
+.\venv\Scripts\python.exe -m app.gold.kappa               # or --a Asha --b Ravi
+```
+
+It also prints the confusion matrix and the label counts per class.
+
 ## Test
 
 ```powershell

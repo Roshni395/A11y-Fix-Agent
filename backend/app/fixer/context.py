@@ -120,7 +120,7 @@ def gather_context(
 ) -> ElementContext:
     # Lazy images only get their real source once they are on screen.
     if rule_id in VISUAL_RULES:
-        _bring_into_view(element)
+        bring_into_view(element)
     found = element.evaluate(DESCRIBE)
     source = found.pop("source")
     is_data = source.startswith("data:")
@@ -150,7 +150,7 @@ def _source_bytes(session: PageSession, source: str) -> bytes | None:
     return None
 
 
-def _bring_into_view(element: ElementHandle) -> None:
+def bring_into_view(element: ElementHandle) -> None:
     with suppress(Error):
         element.scroll_into_view_if_needed(timeout=SHORT_TIMEOUT_MS)
     with suppress(Error):
