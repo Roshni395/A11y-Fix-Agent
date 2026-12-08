@@ -132,6 +132,27 @@ class GoldStore:
                 },
             )
 
+    def import_labels(self, labeller: str, labels: list[dict]) -> None:
+        """Adds labels given elsewhere, such as on an exported page, in their order.
+        Refused if the name already has labels, so an import is never merged."""
+        for item in labels:
+            assert item["label"] in (*LABELS, SKIP)
+        with _lock:
+            if self.current().get(labeller):
+                raise AlreadyLabelled(f"{labeller!r} already has labels; choose another name.")
+            for item in labels:
+                append_jsonl(
+                    self.labels_path,
+                    {
+                        "type": "label",
+                        "image_id": item["image_id"],
+                        "labeller": labeller,
+                        "label": item["label"],
+                        "at": item["at"],
+                        "imported_at": now(),
+                    },
+                )
+
     def undo(self, labeller: str) -> str:
         """Takes back the labeller's latest label; returns that image's id."""
         with _lock:

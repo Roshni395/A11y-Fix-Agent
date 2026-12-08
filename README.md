@@ -241,6 +241,9 @@ These images are skipped:
 
 - images smaller than 20px
 - hidden images, tracking pixels and blank placeholders
+- invisible placeholders: a `data:` SVG that draws nothing (a lazy-load stand-in), a
+  declared width or height of 10000 or more (a sheet laid over the page), or
+  `pointer-events: none` (clicks pass straight through it)
 - images from ad networks
 - images already collected (the same file on another page)
 - alt text that is generic ("image", "photo") or a file name
@@ -250,6 +253,7 @@ stopped. The report shows:
 
 - candidates per site and per alt group
 - skips by reason
+- each labeller's count per role, and their skips
 - once you have labelled, how the site's alt compares with your labels: `alt=""` labelled
   non-decorative, human alt labelled decorative, and what no-alt images were labelled as
 
@@ -264,7 +268,7 @@ name and gets their own queue.
 of their images in a new random order:
 
 ```powershell
-.\venv\Scripts\python.exe -m app.gold.passes --from roshni --name roshni-pass2   # --count 50 --seed 7
+.\venv\Scripts\python.exe -m app.gold.passes --from Roshni --name roshni-pass2   # --count 50 --seed 7
 ```
 
 Then label at `/label` under the name `roshni-pass2`. Only those 50 images appear, and
@@ -275,10 +279,31 @@ people or between two passes:
 
 ```powershell
 .\venv\Scripts\python.exe -m app.gold.kappa                              # if there are exactly two labellers
-.\venv\Scripts\python.exe -m app.gold.kappa --a roshni --b roshni-pass2
+.\venv\Scripts\python.exe -m app.gold.kappa --a Roshni --b roshni-pass2
 ```
 
 It also prints the confusion matrix and the label counts per class.
+
+**A friend's labels.** A friend can label without running the app. Export 50 of your
+labelled images (skips left out, random with seed 42):
+
+```powershell
+.\venv\Scripts\python.exe -m app.gold.friend export     # --from Roshni --count 50 --seed 42
+```
+
+This writes `data/gold/exports/friend-labelling-<id>.zip`. It holds `index.html`, a
+single page with the images inside it, plus `RULES.txt` and `README.txt`. The page needs
+no network and sends nothing. It uses the same keys as `/label`, shows the rules, and
+gives no hints. Your labels are not in it. Progress is kept in the friend's browser.
+**Download labels** saves `labels.json`. When they send it back:
+
+```powershell
+.\venv\Scripts\python.exe -m app.gold.friend import path\to\labels.json   # --name if theirs is taken
+.\venv\Scripts\python.exe -m app.gold.friend kappa                         # --friend NAME --with Roshni
+```
+
+The import checks the file against its export. It refuses images not in the export, an
+image labelled twice, unknown roles and a name that already has labels.
 
 ## Test
 

@@ -495,3 +495,67 @@ def test_only_one_collector_at_a_time(fixture_url, settings, tmp_path):
     # Free again once the first one is done.
     records, _ = run([f"{fixture_url}/gold_page.html"], settings, tmp_path)
     assert records
+
+
+# --- invisible placeholders ----------------------------------------------------
+
+
+def test_invisible_placeholders_are_skipped(fixture_url, settings, tmp_path, page_order):
+    records, pages = run([f"{fixture_url}/gold_invisible.html"], settings, tmp_path)
+
+    assert ids_in(records) == {"drawn"}
+    # The blank SVG, the clear one, the huge overlay and the click-through image.
+    assert pages[0]["skipped"] == {collector.INVISIBLE: 4}
+    assert collector.INVISIBLE in report(tmp_path)
+
+
+SVG = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>{}</svg>"
+
+
+@pytest.mark.parametrize(
+    ("body", "blank"),
+    [
+        ("", True),
+        ("<rect width='9' height='9'/>", False),  # filled black by default
+        ("<g fill='none' fill-opacity='0'><rect width='9' height='9'/></g>", True),
+        ("<rect width='9' height='9' fill='none' stroke='red'/>", False),
+        ("<rect width='9' height='9' style='fill: transparent'/>", True),
+        ("<rect width='9' height='9' fill='red' fill-opacity='0'/>", True),
+        ("<g opacity='0'><rect width='9' height='9' fill='red'/></g>", True),
+        ("<g display='none'><circle r='4' fill='red'/></g>", True),
+        ("<defs><rect id='r' width='9' height='9' fill='red'/></defs>", True),
+        ("<defs><rect id='r' width='9' height='9'/></defs><use href='#r'/>", False),
+        ("<g fill='none'><text fill='blue'>Hi</text></g>", False),
+    ],
+)
+def test_svg_is_blank(body, blank):
+    assert collector.svg_is_blank(SVG.format(body).encode()) is blank
+
+
+def test_unclear_svg_counts_as_visible():
+    assert collector.svg_is_blank(b"not xml") is False
+    assert collector.svg_is_blank(b"<!DOCTYPE svg [<!ENTITY a 'b'>]><svg/>") is False
+    assert collector.svg_is_blank(b"<html></html>") is False
+    big = SVG.format(" " * collector.SVG_LIMIT).encode()
+    assert collector.svg_is_blank(big) is False
+
+
+def test_report_counts_each_persons_roles_and_skips(tmp_path):
+    root = tmp_path / "gold"
+    ids = make_dataset(root, count=4)
+    store = GoldStore(root)
+    for image_id, value in zip(ids, ["decorative", "decorative", "complex", "skip"]):
+        store.label(image_id, "Asha", value)
+    store.label(ids[0], "Ravi", "informative")
+
+    lines = [" ".join(line.split()) for line in report(root).splitlines()]
+    asha = lines.index("Asha: 4 of 4 images")
+    assert lines[asha + 1 : asha + 7] == [
+        "decorative 2 66.7%",
+        "informative 0 0.0%",
+        "functional 0 0.0%",
+        "text-image 0 0.0%",
+        "complex 1 33.3%",
+        "skip 1",
+    ]
+    assert "Ravi: 1 of 4 images" in lines

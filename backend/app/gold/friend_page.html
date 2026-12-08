@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src '__SCRIPT_HASH__'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Label images</title>
+<style>
+  :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { margin: 0; background: #f8fafc; color: #0f172a; line-height: 1.45; }
+  main { max-width: 1180px; margin: 0 auto; padding: 24px; display: grid; gap: 24px;
+         grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  .muted { color: #475569; font-size: 0.9rem; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  button { font: inherit; font-size: 0.9rem; padding: 6px 12px; border-radius: 6px;
+           border: 1px solid #cbd5e1; background: #fff; color: inherit; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.primary { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+  kbd { font-family: ui-monospace, monospace; color: #64748b; margin-right: 4px; }
+  input[type=text] { font: inherit; padding: 6px 10px; border: 1px solid #94a3b8; border-radius: 6px; width: 260px; }
+  .pictures { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  figure { margin: 0; }
+  figure img { max-width: 100%; max-height: 320px; border: 1px solid #e2e8f0; display: block; }
+  img.file { background: repeating-conic-gradient(#e2e8f0 0 25%, #fff 0 50%) 0 0 / 16px 16px; }
+  figcaption { font-size: 0.75rem; color: #64748b; margin-top: 4px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 0.9rem; margin: 16px 0 0; }
+  dt { font-weight: 600; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #f1f5f9; padding: 8px; border-radius: 6px; font-size: 0.75rem; }
+  .rules ol { padding-left: 0; list-style: none; margin: 0; display: grid; gap: 10px; font-size: 0.9rem; }
+  .rules b { display: block; }
+  .notice { background: #fef3c7; border: 1px solid #f59e0b; border-radius: 6px; padding: 8px 12px; font-size: 0.9rem; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <section aria-labelledby="title">
+    <h1 id="title">Label images</h1>
+    <p class="muted">Give each image the role it plays on its page. Work on your own: there are no hints, and nobody else's labels are shown.</p>
+    <div id="app"></div>
+    <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+  </section>
+  <aside class="card rules" aria-labelledby="rules-title">
+    <h2 id="rules-title">Rules</h2>
+    <ol id="rules"></ol>
+  </aside>
+</main>
+<script type="application/json" id="gold-data">__DATA__</script>
+<script>__SCRIPT__</script>
+</body>
+</html>

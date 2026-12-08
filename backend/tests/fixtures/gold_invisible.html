@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Invisible placeholders</title></head>
+<body>
+  <main style="position: relative">
+    <h1>Shop</h1>
+    <!-- Kept: a data: SVG that draws something. -->
+    <img id="drawn" alt="A green square" width="60" height="60" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60'%3E%3Crect width='60' height='60' fill='green'/%3E%3C/svg%3E">
+    <!-- A lazy-load stand-in: an empty SVG until a script swaps in the real file. -->
+    <img id="blank" alt="" width="40" height="40" data-lazy-src="/photo.jpg" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3C/svg%3E">
+    <!-- A shape with no fill and no stroke draws nothing. -->
+    <img id="clear" width="50" height="50" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='50'%3E%3Cg fill='none' fill-opacity='0'%3E%3Crect width='50' height='50'/%3E%3C/g%3E%3C/svg%3E">
+    <!-- A sheet laid over the page: a huge declared size, scaled down by CSS. -->
+    <img id="huge" alt="" width="99999" height="99999" style="width: 70px; height: 70px" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='70' height='70'%3E%3Crect width='70' height='70' fill='orange'/%3E%3C/svg%3E">
+    <!-- Clicks go straight through it. -->
+    <img id="ghost" width="45" height="45" style="pointer-events: none" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='45' height='45'%3E%3Crect width='45' height='45' fill='purple'/%3E%3C/svg%3E">
+  </main>
+</body>
+</html>

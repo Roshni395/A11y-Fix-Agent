@@ -23,6 +23,7 @@ import os
 import random
 import re
 import time
+import xml.etree.ElementTree as ET
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
@@ -73,6 +74,7 @@ NOT_DISPLAYED = "not displayed"
 TOO_SMALL = f"smaller than {MIN_SIZE}px"
 TRACKING_PIXEL = "tracking pixel"
 PLACEHOLDER = "blank placeholder"
+INVISIBLE = "invisible placeholder"
 AD_NETWORK = "ad network"
 NO_FILE = "image file unavailable"
 DUPLICATE = "duplicate image"
@@ -156,6 +158,94 @@ def is_generic_alt(alt: str, file_name: str) -> bool:
         return True
     name = file_name.lower()
     return bool(name) and text in (name, name.rsplit(".", 1)[0])
+
+
+# A declared size this big only fits an overlay, never a picture meant to be seen.
+HUGE_SIZE = 10000
+
+# Signs of an image that is on the page but never seen: a lazy-load stand-in, or a
+# transparent sheet laid over the page.
+INVISIBLE_SIGNS = """(element) => {
+  const size = (name) => parseFloat(element.getAttribute(name));
+  const source = element.currentSrc || element.src || "";
+  return {
+    huge: size("width") >= %d || size("height") >= %d,
+    no_pointer: getComputedStyle(element).pointerEvents === "none",
+    data_svg: typeof source === "string" && source.startsWith("data:image/svg"),
+  };
+}""" % (HUGE_SIZE, HUGE_SIZE)
+
+SVG_DRAWN = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text",
+             "image", "use", "foreignObject"}
+SVG_NOT_RENDERED = {"defs", "clipPath", "mask", "symbol", "pattern", "marker",
+                    "linearGradient", "radialGradient", "filter", "metadata", "title",
+                    "desc", "style", "script"}
+SVG_PAINT = ("fill", "stroke", "fill-opacity", "stroke-opacity", "opacity", "display",
+             "visibility")
+SVG_LIMIT = 64 * 1024
+
+
+def _svg_paint(node: ET.Element, inherited: dict[str, str]) -> dict[str, str]:
+    # Opacity is not inherited, but a parent at 0 stops the walk before its children.
+    paint = {name: value for name, value in inherited.items() if name != "opacity"}
+    for name in SVG_PAINT:
+        if name in node.attrib:
+            paint[name] = node.attrib[name].strip()
+    for declaration in node.attrib.get("style", "").split(";"):
+        name, _, value = declaration.partition(":")
+        if name.strip() in SVG_PAINT:
+            paint[name.strip()] = value.strip()
+    return paint
+
+
+def _amount(value: str) -> float:
+    value = value.strip()
+    try:
+        return float(value[:-1]) / 100 if value.endswith("%") else float(value)
+    except ValueError:
+        return 1.0
+
+
+def svg_is_blank(data: bytes) -> bool:
+    """True when the SVG draws nothing that can be seen: no shapes, or only shapes with
+    no fill and no stroke. Anything unclear counts as visible."""
+    if len(data) > SVG_LIMIT or b"<!ENTITY" in data or b"<!DOCTYPE" in data:
+        return False
+    try:
+        root = ET.fromstring(data)
+    except ET.ParseError:
+        return False
+
+    def tag(node: ET.Element) -> str:
+        return node.tag.rsplit("}", 1)[-1] if isinstance(node.tag, str) else ""
+
+    def drawn(paint: dict[str, str], part: str, default: str) -> bool:
+        colour = paint.get(part, default).lower()
+        return colour not in ("none", "transparent") and _amount(
+            paint.get(f"{part}-opacity", "1")
+        ) > 0
+
+    def visible(node: ET.Element, inherited: dict[str, str]) -> bool:
+        name = tag(node)
+        if name in SVG_NOT_RENDERED:
+            return False
+        paint = _svg_paint(node, inherited)
+        if paint.get("display") == "none" or _amount(paint.get("opacity", "1")) == 0:
+            return False
+        if name in SVG_DRAWN and paint.get("visibility") not in ("hidden", "collapse"):
+            if name in ("image", "use", "foreignObject"):
+                return True
+            if drawn(paint, "fill", "black") or drawn(paint, "stroke", "none"):
+                return True
+        return any(visible(child, paint) for child in node)
+
+    return tag(root) == "svg" and not visible(root, {})
+
+
+def is_invisible(signs: dict, data: bytes | None) -> bool:
+    return bool(
+        signs["huge"] or signs["no_pointer"] or (signs["data_svg"] and data and svg_is_blank(data))
+    )
 
 
 def extension(data: bytes) -> str | None:
@@ -279,6 +369,8 @@ def _evaluate(
         return TOO_SMALL
     if context.placeholder:
         return PLACEHOLDER
+    if is_invisible(element.evaluate(INVISIBLE_SIGNS), context.source_bytes):
+        return INVISIBLE
     if context.third_party:
         return AD_NETWORK
     data = context.source_bytes
@@ -479,7 +571,30 @@ def report(out: Path) -> str:
             lines.append(f"  {page['url']}: {page['warning']}")
     for page in failed:
         lines.append(f"  {page['url']}\n    {page['error']}")
-    return "\n".join(lines + ["", *alt_against_labels(out, records)])
+    return "\n".join(
+        lines + ["", *label_counts(out, records), "", *alt_against_labels(out, records)]
+    )
+
+
+def label_counts(out: Path, records: list[dict]) -> list[str]:
+    """How many images each person gave each role, and how many they skipped."""
+    from app.gold import LABELS, SKIP
+    from app.gold.store import GoldStore
+
+    ids = {record["id"] for record in records}
+    lines = ["Labels by role"]
+    current = {name: labels for name, labels in GoldStore(out).current().items() if labels}
+    if not current:
+        return [*lines, "  No labels yet."]
+    for labeller, labels in sorted(current.items()):
+        given = Counter(event["label"] for i, event in labels.items() if i in ids)
+        roles = given.total() - given[SKIP]
+        lines.append(f"  {labeller}: {given.total()} of {len(ids)} images")
+        for label in LABELS:
+            share = f"{given[label] / roles:6.1%}" if roles else ""
+            lines.append(f"    {label:<12}{given[label]:>5}  {share}")
+        lines.append(f"    {SKIP:<12}{given[SKIP]:>5}")
+    return lines
 
 
 def alt_against_labels(out: Path, records: list[dict]) -> list[str]:
