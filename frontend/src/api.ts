@@ -141,7 +141,8 @@ export type GoldCandidate = {
   width: number;
   height: number;
   context: Record<string, string>;
-  links: GoldLinks;
+  // Missing from an older server, or partly filled.
+  links?: Partial<GoldLinks> | null;
   image_url: string;
   screenshot_url: string | null;
 };

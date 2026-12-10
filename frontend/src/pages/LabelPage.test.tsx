@@ -131,3 +131,42 @@ test("the card shows the link facts and what the rule says", async () => {
   expect(facts).toHaveTextContent("Link has its own text or name: no");
   expect(facts).toHaveTextContent("Link rule: functional");
 });
+
+test("a card with no link facts still shows, and says so", async () => {
+  const bare = { ...candidate("a"), links: undefined };
+  vi.mocked(api.getNextGold).mockResolvedValue({ candidate: bare, done: 0, total: 2 });
+
+  await startAs("Asha");
+
+  expect(screen.getByText(/the server sent no link facts/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /decorative/ })).toBeEnabled();
+});
+
+test("partly filled link facts show what is known and mark the rest unknown", async () => {
+  const partial = { ...candidate("a"), links: { in_link: true } };
+  vi.mocked(api.getNextGold).mockResolvedValue({ candidate: partial, done: 0, total: 2 });
+
+  await startAs("Asha");
+
+  const facts = screen.getByRole("list", { name: "Link facts" });
+  expect(facts).toHaveTextContent("In a link or button: yes");
+  expect(facts).toHaveTextContent("Link has its own text or name: unknown");
+  expect(facts).toHaveTextContent("Link rule: unknown");
+});
+
+test("one card that cannot be drawn shows a message, and the next card is fine", async () => {
+  const broken = { ...candidate("a"), context: null } as unknown as api.GoldCandidate;
+  vi.mocked(api.getNextGold).mockResolvedValue({ candidate: broken, done: 0, total: 2 });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+
+  render(<LabelPage />);
+  await userEvent.type(screen.getByLabelText("Your name"), "Asha");
+  await userEvent.click(screen.getByRole("button", { name: "Start" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("This image could not be shown");
+  expect(screen.getByText(/0 of 2 done/)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: /skip/ }));
+  expect(await screen.findByText("Our trip")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
