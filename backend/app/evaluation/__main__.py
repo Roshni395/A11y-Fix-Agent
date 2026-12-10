@@ -2,10 +2,15 @@
                                       [--retry-failed]
        python -m app.evaluation rating-set [--labeller NAME]
        python -m app.evaluation report [--labeller NAME]
+       python -m app.evaluation after-recheck [--pass-name NAME] [--labeller NAME]
 
 run asks the model one call at a time and keeps every answer in data/eval/, so it can
 be run again after the daily quota resets. report prints every table and writes
 data/eval/report.md.
+
+after-recheck is for when the re-check pass is finished: it gives your labels the pass's
+new ones, makes the rating set again from the labels, then runs everything (as run does,
+stopping cleanly at the daily quota).
 """
 
 import argparse
@@ -21,7 +26,7 @@ from app.evaluation.rate import RatingError, freeze_rating_set, rating_set_path
 from app.evaluation.report import build_report
 from app.evaluation.runner import ResultStore, ordered, run
 from app.gold.collect import gold_dir
-from app.gold.store import GoldStore
+from app.gold.store import GoldStore, PassError
 from app.llm.provider import build_provider
 
 
@@ -35,11 +40,12 @@ def frozen_labeller(root, given: str | None) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["run", "rating-set", "report"])
+    parser.add_argument("command", choices=["run", "rating-set", "report", "after-recheck"])
     parser.add_argument("--labeller", help=f"whose labels are the truth (default {DEFAULT_LABELLER})")
     parser.add_argument("--limit", type=int, help="most new results to make in this run")
     parser.add_argument("--variants", default="".join(VARIANTS))
     parser.add_argument("--retry-failed", action="store_true")
+    parser.add_argument("--pass-name", help="after-recheck: the pass to apply (default LABELLER-recheck)")
     parser.add_argument("--refresh", action="store_true",
                         help="rating-set: make the set again from the current labels")
     args = parser.parse_args()
@@ -68,6 +74,20 @@ def main() -> None:
         (root / "report.md").write_text(report.markdown(), encoding="utf-8")
         print(f"\nSaved {root / 'report.md'}")
         return
+
+    if args.command == "after-recheck":
+        name = args.pass_name or f"{labeller}-recheck"
+        try:
+            changes = GoldStore(gold).apply_recheck(name, labeller)
+        except PassError as error:
+            sys.exit(str(error))
+        print(f"Applied {name}: {len(changes)} labels given to {labeller}, "
+              f"{sum(old != new for _, old, new in changes)} of them changed.")
+        try:
+            freeze_rating_set(root, gold_labels(GoldStore(gold), labeller), labeller, refresh=True)
+            print("Rating set made again from the new labels.")
+        except RatingError as error:
+            print(f"Rating set kept as it is: {error}")
 
     variants = tuple(v for v in args.variants.upper() if v in VARIANTS)
     try:

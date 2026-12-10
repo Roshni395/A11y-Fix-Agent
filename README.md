@@ -325,24 +325,38 @@ In the fixer, a decorative one is settled without a model call, and a functional
 the classification and is drafted as functional. A draft or classification that breaks the
 rule is rejected and asked again with the reason.
 
-**Label audit.** List the labels that contradict the link facts, and make a pass of only
-those to look at again:
+**Label audit.** List the labels that contradict the link facts:
 
 ```powershell
 .\venv\Scripts\python.exe -m app.gold.audit                                # --labeller Roshni
-.\venv\Scripts\python.exe -m app.gold.audit --make-pass Roshni-recheck
 ```
 
-Label that pass at `/label` under the name `Roshni-recheck`. The card shows the link facts
-and what the rule says. When it is finished, copy the new labels over yours; the old ones
-stay in `labels.jsonl`, each new line saying what it replaced:
+**Auto-label.** The images the rule settles (decorative or functional) do not need a human
+label. This gives each one the rule's answer, recorded as `auto: link rule`; a skip and a
+label that already agrees are left alone, and the old labels stay in `labels.jsonl`:
 
 ```powershell
-.\venv\Scripts\python.exe -m app.gold.audit --apply Roshni-recheck
+.\venv\Scripts\python.exe -m app.gold.audit --auto-label
 ```
 
-After that, `python -m app.evaluation rating-set --refresh` makes the rating set again from
-the new labels (refused once anyone has rated).
+**Re-check.** What is left are the images the rule leaves to their content that you labelled
+functional. Make a pass of only those, offering decorative, informative, text-image and
+complex (keys 1-4):
+
+```powershell
+.\venv\Scripts\python.exe -m app.gold.audit --make-pass Roshni-recheck --content-only --replace-pass
+```
+
+Label it at `/label` under the name `Roshni-recheck` (the card shows the link facts). When it
+is finished, one command copies the new labels over yours, makes the rating set again from
+them (not if anyone has rated), and runs the whole evaluation, stopping cleanly at the daily
+quota:
+
+```powershell
+.\venv\Scripts\python.exe -m app.evaluation after-recheck
+```
+
+To copy the labels over without the rest, use `python -m app.gold.audit --apply Roshni-recheck`.
 
 **Content-only export.** For a friend to judge only what the images show:
 
@@ -395,6 +409,10 @@ pipeline also follows the [link rule](#link-rule) hard: a decorative image in a 
 text is settled without a model call, and a lone image in a link is drafted as functional.
 Variant B is told the link facts and what they settle; A never sees them. The report counts
 the shortcuts and how often each variant and your labels match the rule.
+
+**The report.** Headline numbers are role accuracy and the other metrics on the images judged
+by content, and the blind ratings. The images the link rule settles are shown in their own
+tables and are not part of the headline.
 
 **Blind rating.** `python -m app.evaluation rating-set` fixes 60 non-decorative images
 (random, seed 42, from your labels only); `run` does it too. Open

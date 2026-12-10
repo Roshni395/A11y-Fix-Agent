@@ -532,9 +532,10 @@ def test_report_unblinds_ratings_and_shows_metrics_with_and_without_converted(ra
     report = build_report(images, rating_client.run, rating_client.root, "m", "Roshni")
     text, markdown = report.text(), report.markdown()
 
-    assert "Role metrics, all images" in text and "without converted images" in text
-    assert "converted images only" in text and "A  image only" in text
-    c_row = next(t for t in report.tables if t.title == "Role metrics, all images").rows[2]
+    assert "Headline: role metrics, images judged by content" in text
+    assert "without converted images" in text and "converted images only" in text
+    assert "A  image only" in text
+    c_row = next(t for t in report.tables if t.title.startswith("Headline")).rows[2]
     assert c_row[3] == "100.0%"
     ratings = next(t for t in report.tables if t.title.startswith("Human ratings"))
     assert ratings.rows[0][2:] == ["4.00", "5.00", "0.0%"]
@@ -644,3 +645,59 @@ def test_rating_set_can_be_made_again_until_someone_has_rated(tmp_path):
     (root / "ratings.jsonl").write_text('{"x": 1}\n')
     with pytest.raises(rate.RatingError, match="can no longer be changed"):
         rate.freeze_rating_set(root, old, "Roshni", refresh=True)
+
+
+def test_headline_uses_only_images_judged_by_content(eval_setup):
+    images = images_of(eval_setup)
+    images[0].links = LinkFacts(in_link=True, link_has_own_text=True)  # decorative: settled
+    images[1].links = LinkFacts(in_link=True)  # functional: settled
+    store = ResultStore(eval_setup.tmp / "run")
+    for image in images:
+        for variant in "ABC":
+            # Right on every settled image, wrong on every other one.
+            role = image.links.decided_role or "complex"
+            store.save(variants.Result(variant, image.id, role, "alt", "ok"))
+    root = eval_setup.tmp / "eval"
+    root.mkdir(exist_ok=True)
+
+    report = build_report(images, eval_setup.tmp / "run", root, "m", "Roshni")
+    by_title = {t.title: t for t in report.tables}
+
+    headline = by_title["Headline: role metrics, images judged by content"]
+    settled = by_title["Settled by the link rule (not a headline number)"]
+    content_images = len(images) - 2
+    assert [row[1] for row in headline.rows] == [content_images] * 3
+    assert [row[1] for row in settled.rows] == [2] * 3
+    # Wrong on every content image except those labelled complex.
+    complex_images = sum(i.label == "complex" for i in images[2:])
+    assert headline.rows[0][3] == f"{complex_images / content_images * 100:.1f}%"
+    assert settled.rows[0][3] == "50.0%"  # labelled decorative/informative against the rule
+    assert f"the {content_images} finished images judged by content" in report.text()
+
+
+def test_after_recheck_applies_the_pass_refreshes_the_rating_set_and_runs(eval_setup, monkeypatch):
+    import sys
+
+    from app.evaluation import __main__ as cli
+
+    ids = eval_setup.ids
+    store = GoldStore(eval_setup.gold)
+    store.create_recheck("Roshni-recheck", "Roshni", [ids[2]], ("decorative", "informative", "text-image", "complex"))
+    settings = Settings(_env_file=None, data_dir=str(eval_setup.tmp))
+    provider = FakeProvider(lambda call: answer())
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli, "build_provider", lambda *_: provider)
+
+    argv = ["evaluation", "after-recheck", "--variants", "A", "--limit", "2"]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit, match="has labelled 0 of 1"):
+        cli.main()  # not finished: nothing is changed and nothing is run
+    assert provider.calls == []
+
+    store.label(ids[2], "Roshni-recheck", "text-image")
+    cli.main()
+
+    assert store.current()["Roshni"][ids[2]]["label"] == "text-image"
+    chosen = json.loads((eval_setup.root / "rating_set.json").read_text())["image_ids"]
+    assert ids[2] in chosen  # no longer decorative-or-functional: eligible, and the set was remade
+    assert len(provider.calls) == 2  # the limit

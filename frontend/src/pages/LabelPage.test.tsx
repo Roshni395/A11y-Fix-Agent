@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as api from "../api";
 import LabelPage from "./LabelPage";
@@ -169,4 +169,23 @@ test("one card that cannot be drawn shows a message, and the next card is fine",
   await userEvent.click(screen.getByRole("button", { name: /skip/ }));
   expect(await screen.findByText("Our trip")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a pass with four choices offers only those, with keys in their order", async () => {
+  const four: api.GoldState = {
+    ...first,
+    choices: ["decorative", "informative", "text-image", "complex"],
+  };
+  vi.mocked(api.getNextGold).mockResolvedValue(four);
+  vi.mocked(api.labelGold).mockResolvedValue({ ...second, choices: four.choices });
+  await startAs("Roshni-recheck");
+
+  const buttons = screen.getByRole("group", { name: "Labels" });
+  expect(within(buttons).queryByRole("button", { name: /functional/ })).toBeNull();
+  expect(within(buttons).getByRole("button", { name: /3\s*text-image/ })).toBeInTheDocument();
+
+  await userEvent.keyboard("3");
+  expect(api.labelGold).toHaveBeenCalledWith("a", "Roshni-recheck", "text-image");
+  await userEvent.keyboard("5");
+  expect(api.labelGold).toHaveBeenCalledTimes(1);
 });

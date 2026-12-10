@@ -60,7 +60,11 @@ def _view(candidate: dict | None) -> dict | None:
 
 def _state(store: GoldStore, labeller: str, show: dict | None = None) -> dict:
     progress = store.progress(labeller)
-    return {**progress, "candidate": _view(show or progress["candidate"])}
+    return {
+        **progress,
+        "candidate": _view(show or progress["candidate"]),
+        "choices": store.roles(labeller),
+    }
 
 
 @router.get("/next")
@@ -75,6 +79,8 @@ def next_image(
 def add_label(request: LabelRequest, store: GoldStore = Depends(get_store)) -> dict:
     if request.image_id not in {c["id"] for c in store.queue(request.labeller)}:
         raise HTTPException(404, f"No image {request.image_id} for {request.labeller}.")
+    if request.label not in (*store.roles(request.labeller), SKIP):
+        raise HTTPException(422, f"{request.label} is not one of the choices for {request.labeller}.")
     try:
         store.label(request.image_id, request.labeller, request.label)
     except AlreadyLabelled as error:

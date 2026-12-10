@@ -89,13 +89,25 @@ class GoldStore:
         )
         return ids
 
-    def create_recheck(self, name: str, source: str, image_ids: list[str]) -> None:
+    def roles(self, labeller: str) -> tuple[str, ...]:
+        """The roles this labeller may give: a pass can offer fewer than all five."""
+        path = self.pass_path(labeller)
+        if path is not None and path.is_file():
+            return tuple(json.loads(path.read_text(encoding="utf-8")).get("roles", LABELS))
+        return LABELS
+
+    def create_recheck(
+        self, name: str, source: str, image_ids: list[str],
+        roles: tuple[str, ...] = LABELS, replace: bool = False,
+    ) -> None:
         """A pass over chosen images, for looking at them again. Like any pass, it
-        keeps its own labels; apply_recheck copies them over the source's."""
+        keeps its own labels; apply_recheck copies them over the source's.
+
+        replace makes an existing pass again, but only before anything is labelled in it."""
         path = self.pass_path(name)
         if path is None or name == source:
             raise PassError(f"Choose a pass name other than {source!r}: letters, digits, - or _.")
-        if path.is_file():
+        if path.is_file() and not replace:
             raise PassError(f"Pass {name!r} already exists; delete {path} to make it again.")
         if self.current().get(name):
             raise PassError(f"{name!r} has already labelled images under that name.")
@@ -103,7 +115,7 @@ class GoldStore:
         path.write_text(
             json.dumps(
                 {"name": name, "source": source, "kind": "recheck", "created_at": now(),
-                 "image_ids": image_ids},
+                 "roles": list(roles), "image_ids": image_ids},
                 indent=2,
             ),
             encoding="utf-8",
@@ -139,6 +151,25 @@ class GoldStore:
                 )
                 changes.append((image_id, before["label"], after))
             return changes
+
+    def auto_label(self, labeller: str, answers: dict[str, str], source: str) -> list[tuple[str, str, str]]:
+        """Sets labels from a rule. Each new line says what it replaced and where it came
+        from, and the old labels stay in the log. A skip is left alone, and so is a label
+        that already agrees. Returns (image id, old label, new label)."""
+        changes = []
+        with _lock:
+            mine = self.current().get(labeller, {})
+            for image_id, new in sorted(answers.items()):
+                before = mine.get(image_id)
+                if before is None or before["label"] in (SKIP, new):
+                    continue
+                append_jsonl(
+                    self.labels_path,
+                    {"type": "label", "image_id": image_id, "labeller": labeller, "label": new,
+                     "at": now(), "replaces": before["label"], "source": source},
+                )
+                changes.append((image_id, before["label"], new))
+        return changes
 
     def _stacks(self) -> dict[str, list[dict]]:
         stacks: dict[str, list[dict]] = defaultdict(list)

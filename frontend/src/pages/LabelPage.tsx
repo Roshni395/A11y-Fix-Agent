@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   assetUrl,
   getNextGold,
@@ -14,15 +14,6 @@ import CardBoundary from "../components/CardBoundary";
 import ErrorMessage from "../components/ErrorMessage";
 
 const NAME_KEY = "gold-labeller";
-
-const KEYS: Record<string, GoldLabel> = {
-  "1": "decorative",
-  "2": "informative",
-  "3": "functional",
-  "4": "text-image",
-  "5": "complex",
-  s: "skip",
-};
 
 const CONTEXT_NAMES: [string, string][] = [
   ["page_title", "Page title"],
@@ -153,6 +144,11 @@ export default function LabelPage() {
   }
 
   const candidate = state?.candidate ?? null;
+  // Keys 1, 2, 3... follow the order of the choices, so five roles keep their usual keys.
+  const choices = useMemo(
+    () => (state?.choices ?? GOLD_LABELS).filter((label) => label !== "skip"),
+    [state?.choices],
+  );
 
   const give = useCallback(
     (label: GoldLabel) => {
@@ -172,14 +168,16 @@ export default function LabelPage() {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (target.closest("input, textarea, select")) return;
       const key = event.key.toLowerCase();
+      const chosen = choices[Number(key) - 1];
       if (key === "z") undo();
-      else if (KEYS[key]) give(KEYS[key]);
+      else if (key === "s") give("skip");
+      else if (/^[1-9]$/.test(key) && chosen) give(chosen);
       else return;
       event.preventDefault();
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [give, undo]);
+  }, [give, undo, choices]);
 
   if (!labeller) {
     return (
@@ -225,8 +223,8 @@ export default function LabelPage() {
       </div>
       {error && <ErrorMessage message={error} />}
 
-      <div className="flex flex-wrap gap-2" aria-label="Labels">
-        {GOLD_LABELS.map((label, index) => (
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Labels">
+        {choices.map((label, index) => (
           <button
             key={label}
             type="button"

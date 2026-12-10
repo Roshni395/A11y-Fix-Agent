@@ -195,17 +195,46 @@ def build_report(
     for image in images:
         image.image_source = manifest.get(image.id, {}).get("source", image.image_source)
     done = [i for i in images if all(i.id in results[v] for v in VARIANTS)]
-    original = [i for i in done if i.image_source == "file"]
-    other = [i for i in done if i.image_source not in ("file",)]
+    # The link rule settles some roles. Those say little about how well a model reads an
+    # image, so the headline numbers use only the images judged by their content.
+    content = [i for i in done if i.links.decided_role is None]
+    settled = [i for i in done if i.links.decided_role]
+    original = [i for i in content if i.image_source == "file"]
+    converted = [i for i in content if i.image_source != "file"]
 
     report = Report(
         lines=[
             f"Model: {model}. Labels: {labeller}'s, skips left out.",
             f"Labelled images: {len(images)}. Finished by all three variants: {len(done)}; "
             f"still to run: {len(images) - len(done)}.",
+            f"Headline numbers: the {len(content)} finished images judged by content, and the "
+            f"blind ratings. The other {len(settled)} are settled by the link rule and shown apart.",
             "Latency is wall time per image, including any waiting between retries.",
         ]
     )
+    report.tables.append(
+        metrics_table("Headline: role metrics, images judged by content", content, results)
+    )
+    report.tables.append(ratings_table(root, run.name))
+    report.tables.append(
+        metrics_table(
+            "Judged by content, without converted images (original PNG, JPEG, WebP only)",
+            original, results,
+        )  # fmt: skip
+    )
+    report.tables.append(metrics_table("Judged by content, converted images only", converted, results))
+    for variant in VARIANTS:
+        if content:
+            report.tables.append(confusion_table(variant, score(content, results[variant])))
+    report.tables.append(
+        metrics_table(
+            "Settled by the link rule (not a headline number)",
+            settled, results,
+            "Your labels here come from the link rule. A never sees the link.",
+        )  # fmt: skip
+    )
+    if settled:
+        report.tables.append(link_rule_table(settled, results))
     sources = Counter((i.image_source, i.image_format) for i in done)
     report.tables.append(
         Table(
@@ -216,22 +245,11 @@ def build_report(
             "as PNG on grey. screenshot: conversion failed.",
         )
     )
-    report.tables.append(metrics_table("Role metrics, all images", done, results))
-    report.tables.append(
-        metrics_table("Role metrics, without converted images (original PNG, JPEG, WebP only)",
-                      original, results)
-    )  # fmt: skip
-    report.tables.append(metrics_table("Role metrics, converted images only", other, results))
-    for variant in VARIANTS:
-        if done:
-            report.tables.append(confusion_table(variant, score(done, results[variant])))
     if done:
         report.tables.append(pipeline_table(done, results))
-        report.tables.append(link_rule_table(done, results))
         leaked = sum(bool(i.alt_in_context) for i in images)
         report.lines.append(
             f"The site's alt is hidden from every variant. In {leaked} images its words still "
             "appear in kept context text (a caption, link text or surrounding text)."
         )
-    report.tables.append(ratings_table(root, run.name))
     return report

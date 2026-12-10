@@ -192,3 +192,78 @@ def test_kappa_split_by_the_link_rule(tmp_path):
     assert "Ayush matches the rule on 2 of 2" in text
     assert "Images judged by content (no link, or a link only to the image): 2" in text
     assert "Observed agreement:  1/2" in text
+
+
+# --- auto-labelling and the content-only pass ------------------------------------
+
+
+def test_auto_label_sets_what_the_rule_settles_and_keeps_the_history(labelled):
+    store, ids = labelled
+    # 0: functional but the rule says decorative; 1: functional and the rule says functional.
+    answers = audit.settled_answers(store)
+
+    changes = store.auto_label("Asha", answers, audit.AUTO_SOURCE)
+
+    assert answers == {ids[0]: "decorative", ids[1]: "functional"}
+    assert changes == [(ids[0], "functional", "decorative")]  # ids[1] already agreed
+    mine = store.current()["Asha"]
+    assert (mine[ids[0]]["label"], mine[ids[0]]["source"], mine[ids[0]]["replaces"]) == (
+        "decorative", "auto: link rule", "functional",
+    )
+    assert "source" not in mine[ids[1]]  # your own label is left as it was
+    assert mine[ids[3]]["label"] == "informative"  # not settled by the rule: untouched
+    events = [json.loads(line) for line in store.labels_path.read_text().splitlines()]
+    assert [e["label"] for e in events if e["image_id"] == ids[0]] == ["functional", "decorative"]
+    assert store.auto_label("Asha", answers, audit.AUTO_SOURCE) == []  # again: nothing to do
+
+
+def test_auto_label_leaves_a_skip_alone(tmp_path):
+    root = tmp_path / "gold"
+    ids = make_dataset(root, count=1)
+    path = root / "index.jsonl"
+    record = json.loads(path.read_text())
+    record["context"].update(parent_interactive='<a href="/cart"><img></a>')
+    path.write_text(json.dumps(record) + "\n")
+    store = GoldStore(root)
+    store.label(ids[0], "Asha", "skip")
+
+    assert store.auto_label("Asha", audit.settled_answers(store), audit.AUTO_SOURCE) == []
+    assert store.current()["Asha"][ids[0]]["label"] == "skip"
+
+
+def test_content_only_pass_offers_four_roles_and_can_be_made_again_until_labelled(labelled):
+    store, ids = labelled
+    store.create_recheck("Asha-recheck", "Asha", [ids[2]], audit.CONTENT_ROLES)
+    assert store.roles("Asha-recheck") == ("decorative", "informative", "text-image", "complex")
+    assert store.roles("Asha") == audit.LABELS  # no pass: all five
+
+    with pytest.raises(PassError, match="already exists"):
+        store.create_recheck("Asha-recheck", "Asha", [ids[2]], audit.CONTENT_ROLES)
+    store.create_recheck("Asha-recheck", "Asha", [ids[0], ids[2]], audit.CONTENT_ROLES, replace=True)
+    assert [c["id"] for c in store.queue("Asha-recheck")] == [ids[0], ids[2]]
+
+    store.label(ids[0], "Asha-recheck", "complex")
+    with pytest.raises(PassError, match="already labelled"):
+        store.create_recheck("Asha-recheck", "Asha", [ids[2]], audit.CONTENT_ROLES, replace=True)
+
+
+def test_api_offers_the_pass_choices_and_refuses_functional_in_it(client, tmp_path):
+    root = tmp_path / "data" / "gold"
+    ids = make_dataset(root, count=2)
+    store = GoldStore(root)
+    store.create_recheck("Asha-recheck", "Asha", ids, audit.CONTENT_ROLES)
+
+    state = client.get("/gold/next", params={"labeller": "Asha-recheck"}).json()
+    assert state["choices"] == ["decorative", "informative", "text-image", "complex"]
+    assert client.get("/gold/next", params={"labeller": "Zed"}).json()["choices"] == list(audit.LABELS)
+
+    refused = client.post(
+        "/gold/labels", json={"image_id": ids[0], "labeller": "Asha-recheck", "label": "functional"}
+    )
+    assert refused.status_code == 422
+    for label in ("complex", "skip"):
+        ok = client.post(
+            "/gold/labels", json={"image_id": ids[0], "labeller": "Asha-recheck", "label": label}
+        )
+        assert ok.status_code == 200
+        ids = ids[1:] + ids[:1]

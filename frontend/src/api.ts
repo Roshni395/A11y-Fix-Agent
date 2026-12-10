@@ -146,7 +146,13 @@ export type GoldCandidate = {
   image_url: string;
   screenshot_url: string | null;
 };
-export type GoldState = { candidate: GoldCandidate | null; done: number; total: number };
+export type GoldState = {
+  candidate: GoldCandidate | null;
+  done: number;
+  total: number;
+  // The roles this name may give; a re-check pass can offer fewer than all five.
+  choices?: GoldLabel[];
+};
 
 export const getNextGold = (labeller: string) =>
   request<GoldState>(`/gold/next?labeller=${encodeURIComponent(labeller)}`);

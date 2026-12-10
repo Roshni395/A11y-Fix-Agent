@@ -7,6 +7,7 @@ import pytest
 
 from app.fixer import third_party
 from app.gold import collect as collector
+from app.gold import LABELS
 from app.gold.collect import collect, is_generic_alt, read_jsonl, report
 from app.gold.kappa import cohen_kappa, paired_labels
 from app.gold.store import GoldStore
@@ -301,7 +302,7 @@ def test_files_are_served_without_running_scripts(client, gold):
 
 def test_next_with_no_dataset(client):
     body = client.get("/gold/next", params={"labeller": "Asha"}).json()
-    assert body == {"candidate": None, "done": 0, "total": 0}
+    assert body == {"candidate": None, "done": 0, "total": 0, "choices": list(LABELS)}
 
 
 # --- kappa ---------------------------------------------------------------------
@@ -380,7 +381,7 @@ def test_a_repeat_pass_has_its_own_images_in_a_new_order(client, tmp_path):
     assert (body["done"], body["total"]) == (0, 4)
     assert body["candidate"]["id"] == chosen[0]
     # The first-pass label is not in what the page receives.
-    assert "informative" not in json.dumps(body)
+    assert "informative" not in json.dumps({k: v for k, v in body.items() if k != "choices"})
 
     outside = next(i for i in ids if i not in chosen)
     assert label(client, outside, "roshni-pass2", "decorative").status_code == 404
