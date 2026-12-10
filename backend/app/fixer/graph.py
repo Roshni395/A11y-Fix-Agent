@@ -17,6 +17,7 @@ from app.fixer.context import ElementContext, gather_context
 from app.fixer.dom import apply_fix, check_element
 from app.fixer.guardrails import borrowed_from_nearby, check
 from app.fixer.rules import IMAGE_RULES
+from app.fixer.prompts import FUNCTIONAL_REASON
 from app.fixer.schemas import Attributes, Classification, FixDraft, Role, Status
 from app.fixer.third_party import REASON
 from app.llm.base import LLMError, LLMOutputError, LLMProvider, LLMUnavailableError
@@ -46,6 +47,8 @@ class State(TypedDict, total=False):
     rejections: list[tuple[str, str]]
     # Set when review held the draft back: "low_confidence" or "nearby_text".
     gate: str
+    # The role the link around the image settles; a draft in any other role is rejected.
+    forced_role: Role
 
 
 @dataclass
@@ -82,8 +85,20 @@ def _decorative(rule_id: str) -> FixDraft:
         role=Role.DECORATIVE,
         attributes=attributes,
         confidence=1,
-        reasoning="The link or button around it already has a name.",
+        reasoning="The link or button around it already has text or a name of its own.",
     )
+
+
+def _link_rule(state: State, proposal: FixDraft) -> str:
+    """The role must be the one the link settles; with no such link it is not functional."""
+    if state["rule_id"] not in IMAGE_RULES or proposal.role is None:
+        return ""
+    if forced := state.get("forced_role"):
+        if proposal.role != forced:
+            return f"The image is all there is to its link, so its role is {forced}."
+    elif proposal.role == Role.FUNCTIONAL:
+        return "The role is not functional: no link makes this image functional. Judge it by its content."
+    return ""
 
 
 def _next_writer(state: State) -> str:
@@ -122,8 +137,16 @@ def build_graph(tools: Tools, offline: bool = False):
             return {"context": context, "draft": _decorative(rule_id), "shortcut": True}
         if context.third_party:
             return {"context": context, "status": Status.THIRD_PARTY, "reason": REASON}
-        if rule_id in IMAGE_RULES and context.parent_named:
-            return {"context": context, "draft": _decorative(rule_id), "shortcut": True}
+        if rule_id in IMAGE_RULES and (settled := context.links.decided_role):
+            if settled == Role.DECORATIVE:
+                return {"context": context, "draft": _decorative(rule_id), "shortcut": True}
+            return {
+                "context": context,
+                "forced_role": Role.FUNCTIONAL,
+                "classification": Classification(
+                    role=Role.FUNCTIONAL, visible_text="", reasoning=FUNCTIONAL_REASON
+                ),
+            }
         return {"context": context}
 
     def lookup(state: State) -> State:
@@ -134,16 +157,27 @@ def build_graph(tools: Tools, offline: bool = False):
         if draft := cache.load_draft(tools.db, key):
             update |= {"draft": draft, "cached": True}
         # Loaded even with a cached draft: review needs the text seen in the image.
-        if state["rule_id"] in IMAGE_RULES:
-            if found := cache.load_classification(tools.db, state["context"]):
+        # A role the link settled is not looked up. A cached "functional" is not used
+        # where the link does not make the image functional.
+        if state["rule_id"] in IMAGE_RULES and "classification" not in state:
+            found = cache.load_classification(tools.db, state["context"])
+            if found and found.role != Role.FUNCTIONAL:
                 update |= {"classification": found, "classification_cached": True}
         return update
 
     def classify(state: State) -> State:
-        prompt = prompts.classify_prompt(state["context"])
+        prompt = prompts.classify_prompt(state["context"], state.get("feedback", ""))
         update = ask(state, prompt, Classification, "classification")
         if found := update.get("classification"):
-            cache.store_classification(tools.db, state["context"], found)
+            if found.role == Role.FUNCTIONAL:
+                # forced_role never reaches here, so no link makes this image functional.
+                reason = "The role is not functional: no link makes this image functional."
+                turned_down = _rejected(
+                    state, reason, state.get("attempts", 0) + 1, "link_rule"
+                )
+                return turned_down | {"tokens": update["tokens"]}
+            if tools.db is not None:
+                cache.store_classification(tools.db, state["context"], found)
         return update
 
     def draft(state: State) -> State:
@@ -163,6 +197,8 @@ def build_graph(tools: Tools, offline: bool = False):
         proposal = state["draft"]
         classification = state.get("classification")
         seen = classification.visible_text if classification else ""
+        if problem := _link_rule(state, proposal):
+            return _rejected(state, problem, state.get("attempts", 0), "link_rule")
         if problem := check(state["rule_id"], proposal, state["context"], seen):
             return _rejected(state, problem, state.get("attempts", 0))
         if proposal.confidence < CONFIDENCE_THRESHOLD:

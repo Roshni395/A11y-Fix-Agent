@@ -2,7 +2,9 @@
 (() => {
   const data = JSON.parse(document.getElementById("gold-data").textContent);
   const STORE_KEY = "gold-friend:" + data.export_id;
-  const KEYS = { "1": "decorative", "2": "informative", "3": "functional", "4": "text-image", "5": "complex", s: "skip" };
+  // From the rules, so an export can offer fewer roles: key -> role, such as "1" -> "decorative".
+  const KEYS = Object.fromEntries(data.rules.map((rule) => [rule.key.toLowerCase(), rule.name.toLowerCase()]));
+  const ROLE_KEYS = data.rules.map((rule) => rule.key).filter((key) => key !== "S");
   const CONTEXT_NAMES = [
     ["page_title", "Page title"],
     ["nearest_heading", "Nearest heading"],
@@ -99,6 +101,7 @@
 
   function renderRules() {
     const list = document.getElementById("rules");
+    if (data.note) list.before(el("p", { class: "muted" }, data.note));
     for (const rule of data.rules) {
       list.append(el("li", {}, el("b", {}, el("kbd", {}, rule.key), rule.name), rule.text));
     }
@@ -138,6 +141,19 @@
     return el("figure", {}, el("img", { src, alt, class: className }), el("figcaption", {}, caption));
   }
 
+  function linkFacts(links) {
+    if (!links) return "";
+    const yesNo = (value) => (value ? "yes" : "no");
+    const rows = [el("li", {}, "In a link or button: " + yesNo(links.in_link))];
+    if (links.in_link) {
+      rows.push(
+        el("li", {}, "Link has its own text or name: " + yesNo(links.link_has_own_text)),
+        el("li", {}, "Link only leads to the image itself, its file page or a gallery: " + yesNo(links.link_to_self)),
+      );
+    }
+    return el("ul", { "aria-label": "Link facts", class: "facts" }, rows);
+  }
+
   function renderItem(item) {
     let siteAlt;
     if (item.alt_kind === "missing") siteAlt = el("i", {}, "none (no alt attribute)");
@@ -147,6 +163,7 @@
     const safeUrl = /^https?:\/\//i.test(item.page_url);
     const rows = [
       el("dt", {}, "Site's alt (reference only)"), el("dd", {}, siteAlt),
+      el("dt", {}, "Link facts"), el("dd", {}, linkFacts(item.links)),
       el("dt", {}, "Page"),
       el("dd", {}, safeUrl
         ? el("a", { href: item.page_url, target: "_blank", rel: "noreferrer noopener" }, item.page_url)
@@ -192,7 +209,7 @@
     const labels = el(
       "div",
       { class: "bar", role: "group", "aria-label": "Labels" },
-      ["1", "2", "3", "4", "5"].map((key) => button(key, KEYS[key], () => give(KEYS[key]), !item)),
+      ROLE_KEYS.map((key) => button(key, KEYS[key.toLowerCase()], () => give(KEYS[key.toLowerCase()]), !item)),
       button("S", "skip", () => give("skip"), !item),
       button("Z", "undo", undo, done === 0),
     );

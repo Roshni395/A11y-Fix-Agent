@@ -10,6 +10,7 @@ from urllib.parse import unquote, unquote_to_bytes, urlsplit
 from playwright.sync_api import ElementHandle, Error
 
 from app.fixer.rules import VISUAL_RULES
+from app.fixer.links import LinkFacts, link_facts
 from app.fixer.third_party import is_ad_element
 from app.llm.base import image_type
 from app.scanner.session import PageSession
@@ -50,9 +51,6 @@ DESCRIBE = """(element) => {
     outer_html: root ? element.cloneNode(false).outerHTML : element.outerHTML,
     parent_interactive: parent ? parent.outerHTML : "",
     parent_text: parent ? clean(parent.innerText) : "",
-    parent_named: Boolean(parent && (clean(parent.innerText) ||
-      clean(parent.getAttribute("aria-label")) || parent.getAttribute("aria-labelledby") ||
-      clean(parent.title))),
     nearest_heading: heading,
     figcaption: clean(element.closest("figure")?.querySelector("figcaption")?.innerText),
     surrounding_text: surrounding.slice(0, root ? 600 : 300),
@@ -85,8 +83,8 @@ class ElementContext:
     source_bytes: bytes | None = field(default=None, repr=False)
     # A blank 1x1 stand-in, which many different images can share.
     placeholder: bool = False
-    # The link or button around the element already has a name of its own.
-    parent_named: bool = False
+    # What the link or button around the element says about its role.
+    links: LinkFacts = field(default_factory=LinkFacts)
     # A 1x1 or similar image that only exists to count visits.
     tracking_pixel: bool = False
     # An ad network's image, or anything inside its iframe.
@@ -98,7 +96,7 @@ class ElementContext:
             "image",
             "source_bytes",
             "placeholder",
-            "parent_named",
+            "links",
             "tracking_pixel",
             "third_party",
         ):
@@ -130,6 +128,9 @@ def gather_context(
         source_url="" if is_data else source[:300],
     )
     context.parent_interactive = context.parent_interactive[:HTML_LIMIT]
+    context.links = link_facts(
+        context.parent_interactive, context.parent_text, session.page.url
+    )
     context.third_party = is_ad_element("" if is_data else source, element)
     context.source_bytes = _source_bytes(session, source)
     if rule_id in VISUAL_RULES:

@@ -33,10 +33,16 @@ def rating_set_path(root: Path) -> Path:
     return root / "rating_set.json"
 
 
-def freeze_rating_set(root: Path, labels: dict[str, str], labeller: str) -> list[str]:
-    """Made once and never again, so later label changes cannot move the set."""
+def freeze_rating_set(
+    root: Path, labels: dict[str, str], labeller: str, refresh: bool = False
+) -> list[str]:
+    """Made once and never again, so later label changes cannot move the set.
+
+    refresh makes it again from the current labels, but not once anyone has rated."""
     path = rating_set_path(root)
-    if path.is_file():
+    if refresh and read_jsonl(root / "ratings.jsonl"):
+        raise RatingError("Ratings exist for the current set; it can no longer be changed.")
+    if path.is_file() and not refresh:
         return json.loads(path.read_text(encoding="utf-8"))["image_ids"]
     ids = select_rating_set(labels)
     path.parent.mkdir(parents=True, exist_ok=True)

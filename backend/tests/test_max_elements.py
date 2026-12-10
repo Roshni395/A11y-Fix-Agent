@@ -27,8 +27,9 @@ def test_only_the_first_elements_are_processed_images_first(client, scan_id):  #
     assert skipped
     assert all(f["reason"] == "Beyond the limit of 2 elements." for f in skipped)
     assert all(f["proposed_attributes"] is None for f in skipped)
-    # Two images, each classified and drafted; nothing else reached the model.
-    assert len(provider.calls) == 4
+    # Two images, both drafted; one classified (the other is alone in a link, so the
+    # link makes it functional); nothing else reached the model.
+    assert len(provider.calls) == 3
 
 
 def test_progress_and_summary_count_what_was_processed(client, scan_id):  # noqa: F811

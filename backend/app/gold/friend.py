@@ -27,6 +27,7 @@ from app.gold import LABELS, SKIP
 from app.gold.collect import gold_dir, now, svg_is_blank
 from app.gold.kappa import paired_labels
 from app.gold.kappa import report as kappa_report
+from app.gold.links import candidate_links
 from app.gold.store import AlreadyLabelled, GoldStore
 
 SOURCE = "Roshni"
@@ -53,11 +54,30 @@ RULES = [
     ("S", "Skip", "Unsure or not a real image."),
 ]
 
+# For images the link rule does not settle: only what the image shows counts. Keys are
+# numbered 1-4 and "functional" is not offered.
+CONTENT_RULES = [
+    ("1", "Decorative",
+     "Removing it loses nothing (background art, flourishes, icons beside matching text, "
+     "a photo that only repeats the text next to it)."),
+    ("2", "Informative",
+     "Shows content the text doesn't (article photos of the topic, event photos, product "
+     "shots). A link that only opens a bigger version of the same image, its file page or a "
+     "gallery doesn't change this."),
+    ("3", "Text-image", "Mostly words (logos with text, badges, banners, QR codes with text)."),
+    ("4", "Complex", "Labelled diagrams, charts, maps meant to be read, docs screenshots."),
+    ("S", "Skip", "Unsure or not a real image."),
+]
+CONTENT_NOTE = (
+    "Judge only what the image shows. What any link around it does has already been "
+    "settled, so ignore it."
+)
+
 README = """Image labelling
 
 1. Unzip this folder and open index.html in Chrome, Edge or Firefox.
 2. Type your name and press Start.
-3. For each image press a key: 1-5 for its role, S to skip, Z to undo.
+3. For each image press a key: __KEYS__ for its role, S to skip, Z to undo.
    RULES.txt (also shown on the page) says what each role means.
 4. When you are done, press "Download labels" and send back the labels.json file.
 
@@ -83,14 +103,25 @@ def exports_dir(root: Path) -> Path:
     return root / "exports"
 
 
-def rules_text() -> str:
-    lines = ["Rules", ""]
-    lines += [f"{key} {name}: {text}" for key, name, text in RULES]
+def rules_text(rules: list = RULES, note: str = "") -> str:
+    lines = ["Rules", "", *([note, ""] if note else [])]
+    lines += [f"{key} {name}: {text}" for key, name, text in rules]
     return "\n".join(lines) + "\n"
 
 
-def pick(store: GoldStore, source: str, count: int, seed: int) -> list[str]:
-    """count images the source gave a role (skips left out), in a random order."""
+def readme_text(rules: list = RULES) -> str:
+    keys = [key for key, _, _ in rules if key != "S"]
+    return README.replace("__KEYS__", f"{keys[0]}-{keys[-1]}")
+
+
+def pick(
+    store: GoldStore, source: str, count: int, seed: int,
+    content_only: bool = False, exclude: frozenset[str] = frozenset(),
+) -> list[str]:
+    """count images the source gave a role (skips left out), in a random order.
+
+    content_only keeps the images the link rule leaves to their content. exclude is
+    images to leave out, such as ones the friend has already labelled."""
     # Collected before the collector learned to skip blank stand-ins: leave them out.
     known = {
         c["id"]
@@ -100,8 +131,11 @@ def pick(store: GoldStore, source: str, count: int, seed: int) -> list[str]:
     labelled = sorted(
         image_id
         for image_id, event in store.current().get(source, {}).items()
-        if event["label"] != SKIP and image_id in known
+        if event["label"] != SKIP and image_id in known and image_id not in exclude
     )
+    if content_only:
+        by_id = {c["id"]: c for c in store.candidates()}
+        labelled = [i for i in labelled if candidate_links(by_id[i]).decided_role is None]
     if len(labelled) < count:
         raise FriendError(f"{source} has given a role to {len(labelled)} images; {count} are needed.")
     return random.Random(seed).sample(labelled, count)
@@ -122,6 +156,7 @@ def _item(root: Path, candidate: dict) -> dict:
         "width": candidate["width"],
         "height": candidate["height"],
         "context": candidate["context"],
+        "links": candidate_links(candidate).as_dict(),
         "image": _data_uri(root / candidate["image"]),
         "screenshot": _data_uri(root / candidate["screenshot"]) if candidate["screenshot"] else None,
     }
@@ -133,12 +168,13 @@ def _script_json(value: object) -> str:
     return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def build_page(export_id: str, items: list[dict]) -> str:
+def build_page(export_id: str, items: list[dict], rules: list = RULES, note: str = "") -> str:
     script = (HERE / "friend_page.js").read_text(encoding="utf-8")
     digest = base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
     data = {
         "export_id": export_id,
-        "rules": [{"key": key, "name": name, "text": text} for key, name, text in RULES],
+        "rules": [{"key": key, "name": name, "text": text} for key, name, text in rules],
+        "note": note,
         "items": items,
     }
     page = (HERE / "friend_page.html").read_text(encoding="utf-8")
@@ -150,17 +186,21 @@ def build_page(export_id: str, items: list[dict]) -> str:
 
 
 def export(root: Path, source: str = SOURCE, count: int = COUNT, seed: int = SEED,
-           dest: Path | None = None) -> tuple[Path, dict]:
+           dest: Path | None = None, content_only: bool = False,
+           exclude: frozenset[str] = frozenset()) -> tuple[Path, dict]:
     store = GoldStore(root)
-    ids = pick(store, source, count, seed)
+    ids = pick(store, source, count, seed, content_only, exclude)
+    rules, note = (CONTENT_RULES, CONTENT_NOTE) if content_only else (RULES, "")
+    roles = [name.lower() for key, name, _ in rules if key != "S"]
     export_id = hashlib.sha256(json.dumps([source, ids]).encode()).hexdigest()[:12]
     by_id = {c["id"]: c for c in store.candidates()}
-    page = build_page(export_id, [_item(root, by_id[i]) for i in ids])
+    page = build_page(export_id, [_item(root, by_id[i]) for i in ids], rules, note)
 
     record_path = exports_dir(root) / f"{export_id}.json"
     record = (
         json.loads(record_path.read_text(encoding="utf-8")) if record_path.is_file()
         else {"export_id": export_id, "source": source, "seed": seed, "count": count,
+              "roles": roles, "content_only": content_only,
               "created_at": now(), "image_ids": ids, "imported": []}
     )
     record_path.parent.mkdir(parents=True, exist_ok=True)
@@ -171,8 +211,8 @@ def export(root: Path, source: str = SOURCE, count: int = COUNT, seed: int = SEE
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("index.html", page)
-        archive.writestr("RULES.txt", rules_text())
-        archive.writestr("README.txt", README)
+        archive.writestr("RULES.txt", rules_text(rules, note))
+        archive.writestr("README.txt", readme_text(rules))
     dest.write_bytes(buffer.getvalue())
     return dest, record
 
@@ -226,7 +266,7 @@ def import_labels(root: Path, path: Path, name: str | None = None) -> tuple[str,
             raise FriendError(f"Label {number} is for an image not in this export.")
         if image_id in seen:
             raise FriendError(f"Label {number} labels image {image_id} a second time.")
-        if label not in (*LABELS, SKIP):
+        if label not in (*record.get("roles", LABELS), SKIP):
             raise FriendError(f"Label {number} has an unknown role {label!r}.")
         if not _valid_time(item.get("at")):
             raise FriendError(f"Label {number} has no valid time.")
@@ -267,6 +307,36 @@ def agreement(root: Path, friend: str, source: str) -> str:
     return "\n".join(lines) + kappa_report(pairs, source, friend)
 
 
+def agreement_by_link(root: Path, friend: str, source: str) -> str:
+    """The same comparison split by the link rule: images it settles, and images judged by
+    content. On the first, each person is also checked against the rule itself."""
+    store = GoldStore(root)
+    current = store.current()
+    both = current.get(source, {}).keys() & current.get(friend, {}).keys()
+    settled, content = [], []
+    for candidate in store.candidates():
+        if candidate["id"] not in both:
+            continue
+        first = current[source][candidate["id"]]["label"]
+        second = current[friend][candidate["id"]]["label"]
+        if SKIP in (first, second):
+            continue
+        rule = candidate_links(candidate).decided_role
+        (settled if rule else content).append((rule, first, second))
+    lines = [f"Images the link rule settles: {len(settled)}"]
+    if settled:
+        for name, position in ((source, 1), (friend, 2)):
+            hits = sum(row[position] == row[0] for row in settled)
+            lines.append(f"  {name} matches the rule on {hits} of {len(settled)}")
+        same = sum(first == second for _, first, second in settled)
+        lines.append(f"  {source} and {friend} give the same role on {same} of {len(settled)}")
+    pairs = [(first, second) for _, first, second in content]
+    lines += ["", f"Images judged by content (no link, or a link only to the image): {len(pairs)}"]
+    if pairs:
+        lines += ["", kappa_report(pairs, source, friend)]
+    return "\n".join(lines)
+
+
 def main() -> None:
     root = gold_dir(get_settings())
     parser = argparse.ArgumentParser(description="Labelling by a friend, away from this app.")
@@ -276,17 +346,25 @@ def main() -> None:
     made.add_argument("--count", type=int, default=COUNT)
     made.add_argument("--seed", type=int, default=SEED)
     made.add_argument("--out", type=Path)
+    made.add_argument("--content-only", action="store_true",
+                      help="only images the link rule does not settle; no functional role")
+    made.add_argument("--exclude-labelled-by", metavar="NAME",
+                      help="leave out images this person has already labelled")
     taken = commands.add_parser("import", help="add the friend's labels.json")
     taken.add_argument("path", type=Path)
     taken.add_argument("--name", help="the friend's name, if not the one in the file")
     compared = commands.add_parser("kappa", help="Cohen's kappa between you and the friend")
     compared.add_argument("--friend")
     compared.add_argument("--with", dest="source")
+    compared.add_argument("--by-link", action="store_true",
+                          help="also split by what the link rule settles")
     args = parser.parse_args()
 
     try:
         if args.command == "export":
-            dest, record = export(root, args.source, args.count, args.seed, args.out)
+            done = GoldStore(root).current().get(args.exclude_labelled_by or "", {})
+            dest, record = export(root, args.source, args.count, args.seed, args.out,
+                                  args.content_only, frozenset(done))
             size = dest.stat().st_size / 1_000_000
             print(f"Wrote {dest} ({size:.1f} MB): {record['count']} images labelled by "
                   f"{record['source']}, seed {record['seed']}, export {record['export_id']}.")
@@ -300,6 +378,9 @@ def main() -> None:
             if not friend:
                 raise FriendError("No labels imported yet; give --friend.")
             print(agreement(root, friend, source))
+            if args.by_link:
+                print("\n" + "=" * 60 + "\nSplit by the link rule\n")
+                print(agreement_by_link(root, friend, source))
     except FriendError as error:
         sys.exit(str(error))
 

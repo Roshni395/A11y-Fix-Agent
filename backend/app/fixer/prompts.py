@@ -1,4 +1,5 @@
 from app.fixer.context import ElementContext
+from app.fixer.links import LinkFacts
 from app.fixer.rules import ALLOWED_ATTRIBUTES, IMAGE_RULES
 from app.fixer.schemas import Classification
 
@@ -14,6 +15,38 @@ ROLES = """Roles, following the W3C alt decision tree. Take the first that appli
 - complex: a chart, diagram or map with more information than a short phrase holds.
 - informative: it adds information that the surrounding text does not give.
 - decorative: visual flourish, or it only repeats what adjacent text already says."""
+
+FUNCTIONAL_REASON = (
+    "It is the only content of a link or button, which has no text or name of its own. "
+    "The text says where the link goes or what it does."
+)
+
+
+def _yes(value: bool) -> str:
+    return "yes" if value else "no"
+
+
+def link_note(facts: LinkFacts) -> str:
+    """The link facts and what they settle, for any prompt that decides a role."""
+    if not facts.in_link:
+        return (
+            "Link facts: the image is not inside a link or button.\n"
+            "So its role is never functional: judge it by its content."
+        )
+    lines = [
+        "Link facts: the image is inside a link or button.",
+        f"- the link has text or a name of its own besides the image: {_yes(facts.link_has_own_text)}",
+        "- the link only leads to the image itself, its file page or a gallery on the same page: "
+        f"{_yes(facts.link_to_self)}",
+    ]
+    outcome = {
+        None: "The link is ignored. Its role is never functional: judge the image by its content.",
+        "decorative": "The link already has its own text, so the role is decorative and alt is empty.",
+        "functional": "The image is all there is to the link, so the role is functional: the text "
+        "says where the link goes or what it does.",
+    }
+    return "\n".join([*lines, outcome[facts.decided_role]])
+
 
 WRITING = """Rules for the text:
 - At most 125 characters.
@@ -48,13 +81,16 @@ def _describe(context: ElementContext, has_picture: bool) -> str:
     return "\n".join([UNTRUSTED, "<page_context>", *lines, "</page_context>", picture])
 
 
-def classify_prompt(context: ElementContext) -> str:
+def classify_prompt(context: ElementContext, feedback: str = "") -> str:
+    retry = [f"Your previous answer was rejected: {feedback}\nTry again."] if feedback else []
     return "\n\n".join(
         [
             "Classify the role this image plays on its page.",
             ROLES,
+            link_note(context.links),
             "In visible_text, copy any text readable in the image.",
             _describe(context, context.image is not None),
+            *retry,
         ]
     )
 
@@ -83,6 +119,7 @@ def draft_prompt(
         )
         parts += [
             ROLES,
+            link_note(context.links),
             f"{found}\nText seen in it: {classification.visible_text or 'none'}\n"
             "Return the role you used.",
         ]

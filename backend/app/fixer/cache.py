@@ -11,8 +11,12 @@ from app.fixer.schemas import Classification, FixDraft
 from app.models import ClassificationCache, FixCache
 
 
+# Changes when the rules for drafting change, so older drafts are not reused.
+RULES_VERSION = "link-rules-2"
+
+
 def draft_key(rule_id: str, context: ElementContext) -> str:
-    parts = (context.content_hash(), rule_id, context.context_hash())
+    parts = (context.content_hash(), rule_id, context.context_hash(), RULES_VERSION)
     return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 

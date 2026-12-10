@@ -127,6 +127,12 @@ export const editFix = (id: number, text: string) => post<Fix>(`/fixes/${id}/edi
 
 export const GOLD_LABELS = ["decorative", "informative", "functional", "text-image", "complex"] as const;
 export type GoldLabel = (typeof GOLD_LABELS)[number] | "skip";
+export type GoldLinks = {
+  in_link: boolean;
+  link_has_own_text: boolean;
+  link_to_self: boolean;
+  decided_role: "decorative" | "functional" | null;
+};
 export type GoldCandidate = {
   id: string;
   page_url: string;
@@ -135,6 +141,7 @@ export type GoldCandidate = {
   width: number;
   height: number;
   context: Record<string, string>;
+  links: GoldLinks;
   image_url: string;
   screenshot_url: string | null;
 };

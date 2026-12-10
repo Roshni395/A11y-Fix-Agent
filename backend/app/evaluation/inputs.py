@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.fixer.context import ElementContext
+from app.fixer.links import LinkFacts
 from app.gold import SKIP
+from app.gold.links import candidate_links
 from app.gold.store import GoldStore
 from app.llm.base import image_type
 
@@ -36,11 +38,6 @@ KEEP_ATTRIBUTES = {"src", "srcset", "href", "class", "id", "style", "width", "he
 ATTRIBUTE = re.compile(r"""(\s)([\w:.-]+)(\s*=\s*)("[^"]*"|'[^']*'|[^\s"'>]+)""")
 BARE_ALT = re.compile(r"(\s)alt(?=[\s/>])", re.IGNORECASE)
 TAG = re.compile(r"<[^>]*>")
-OPENING_TAG = re.compile(r"^\s*<[^>]*>")
-NAMING_ATTRIBUTE = re.compile(
-    r"""\s(?:aria-label|aria-labelledby|title)\s*=\s*(?:"[^"]+"|'[^']+'|[^\s"'>]+)""",
-    re.IGNORECASE,
-)
 
 
 @dataclass
@@ -51,6 +48,7 @@ class EvalImage:
     site: str
     page_url: str
     context: ElementContext
+    links: LinkFacts
     # file: sent as it is. converted: SVG, AVIF, GIF turned into PNG.
     # screenshot: conversion failed. none: nothing a model can read.
     image_source: str
@@ -80,12 +78,6 @@ def scrub_html(markup: str, alt: str | None) -> str:
     return BARE_ALT.sub("", ATTRIBUTE.sub(drop, markup))
 
 
-def parent_is_named(context: dict) -> bool:
-    """What the fixer works out live: the link or button around the image has a name."""
-    opening = OPENING_TAG.search(context.get("parent_interactive", ""))
-    return bool(context.get("parent_text") or (opening and NAMING_ATTRIBUTE.search(opening.group(0))))
-
-
 def alt_in_context(context: dict, alt: str | None) -> list[str]:
     wanted = normalise(alt or "")
     if len(wanted) < 3:
@@ -103,13 +95,14 @@ def build_context(candidate: dict, image: bytes | None) -> tuple[ElementContext,
     phrase still shows in text that is kept."""
     saved = candidate["context"]
     alt = candidate["alt"]
-    # Worked out before anything is removed, as the live tool does.
-    named = parent_is_named(saved)
+    # Worked out before anything is removed, as the live tool does: a link's aria-label
+    # that repeats the alt is about to go, but it still names the link.
+    facts = candidate_links(candidate)
     scrubbed = {
         name: scrub_html(value, alt) if name in HTML_FIELDS else value
         for name, value in saved.items()
     }
-    context = ElementContext(**scrubbed, image=image, parent_named=named)
+    context = ElementContext(**scrubbed, image=image, links=facts)
     return context, alt_in_context(scrubbed, alt)
 
 
@@ -226,6 +219,7 @@ def load_images(
                 site=candidate["site"],
                 page_url=candidate["page_url"],
                 context=context,
+                links=context.links,
                 image_source=source,
                 image_format=fmt,
                 alt_in_context=in_context,

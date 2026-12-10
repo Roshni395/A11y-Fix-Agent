@@ -19,6 +19,7 @@ function candidate(id: string, alt: string | null = "Two kayaks on a river"): ap
     width: 80,
     height: 60,
     context: { outer_html: `<img id="${id}">`, nearest_heading: "Our trip", figcaption: "Day one" },
+    links: { in_link: true, link_has_own_text: false, link_to_self: false, decided_role: "functional" },
     image_url: `/gold/files/${id}/image`,
     screenshot_url: `/gold/files/${id}/screenshot`,
   };
@@ -120,4 +121,13 @@ test("an image with no alt attribute says so", async () => {
   await startAs("Asha");
 
   expect(screen.getByText("none (no alt attribute)")).toBeInTheDocument();
+});
+
+test("the card shows the link facts and what the rule says", async () => {
+  await startAs("Asha");
+
+  const facts = screen.getByRole("list", { name: "Link facts" });
+  expect(facts).toHaveTextContent("In a link or button: yes");
+  expect(facts).toHaveTextContent("Link has its own text or name: no");
+  expect(facts).toHaveTextContent("Link rule: functional");
 });

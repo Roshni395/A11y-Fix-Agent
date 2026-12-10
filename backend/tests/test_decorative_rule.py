@@ -29,3 +29,24 @@ def test_images_in_named_links_are_decorative_without_the_model(client, fixture_
     assert bare["proposed_attributes"] == {"alt": "View cart"}
     assert summary["violations_after"]["elements"] == 0
     assert all(call.prompt.count('id="cart"') for call in provider.calls)
+
+
+def test_images_linked_only_to_themselves_are_judged_by_content(client, fixture_url):
+    scan = client.post("/scan", json={"url": f"{fixture_url}/self_link_page.html"})
+    scan_id = scan.json()["scan_id"]
+
+    def answers(call):
+        if call.schema is Classification:
+            return {"role": "informative", "visible_text": "", "reasoning": "A photo."}
+        return draft({"alt": "A blue lake"}, "informative")
+
+    provider = FakeProvider(answers)
+    summary, fixes = run(client, scan_id, provider)
+
+    # "Enlarge" is text, but the link only opens the picture: no decorative shortcut.
+    for selector in ("#lake", "#hill"):
+        fix = by_selector(fixes, selector)
+        assert fix["role"] == "informative" and fix["tokens"] > 0
+        assert fix["proposed_attributes"] == {"alt": "A blue lake"}
+    assert all("The link is ignored" in c.prompt for c in provider.calls)
+    assert summary["violations_after"]["elements"] == 0

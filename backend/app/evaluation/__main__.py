@@ -17,7 +17,7 @@ from app.errors import LLMNotConfigured
 from app.evaluation import DEFAULT_LABELLER, TEMPERATURE, VARIANTS, eval_dir, model_id, run_dir
 from app.evaluation.calls import CachingProvider
 from app.evaluation.inputs import gold_labels, load_images
-from app.evaluation.rate import freeze_rating_set, rating_set_path
+from app.evaluation.rate import RatingError, freeze_rating_set, rating_set_path
 from app.evaluation.report import build_report
 from app.evaluation.runner import ResultStore, ordered, run
 from app.gold.collect import gold_dir
@@ -40,6 +40,8 @@ def main() -> None:
     parser.add_argument("--limit", type=int, help="most new results to make in this run")
     parser.add_argument("--variants", default="".join(VARIANTS))
     parser.add_argument("--retry-failed", action="store_true")
+    parser.add_argument("--refresh", action="store_true",
+                        help="rating-set: make the set again from the current labels")
     args = parser.parse_args()
 
     settings = get_settings()
@@ -47,9 +49,14 @@ def main() -> None:
     model = model_id(settings)
     run_path = run_dir(root, model)
     labeller = frozen_labeller(root, args.labeller)
+    if args.refresh and args.command == "rating-set":
+        labeller = args.labeller or DEFAULT_LABELLER
 
     if args.command == "rating-set":
-        ids = freeze_rating_set(root, gold_labels(GoldStore(gold), labeller), labeller)
+        try:
+            ids = freeze_rating_set(root, gold_labels(GoldStore(gold), labeller), labeller, args.refresh)
+        except RatingError as error:
+            sys.exit(str(error))
         print(f"Rating set: {len(ids)} images, in {rating_set_path(root)}.")
         return
 

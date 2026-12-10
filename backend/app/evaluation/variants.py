@@ -11,7 +11,7 @@ from pydantic import Field
 from app.evaluation.calls import CachingProvider
 from app.evaluation.inputs import EvalImage
 from app.fixer.graph import Tools, build_graph
-from app.fixer.prompts import ROLES, WRITING
+from app.fixer.prompts import ROLES, WRITING, link_note
 from app.fixer.prompts import _describe as describe
 from app.fixer.schemas import Role, Status, Strict
 from app.llm.base import LLMError, LLMUnavailableError
@@ -35,7 +35,9 @@ def prompt_a() -> str:
 
 
 def prompt_b(image: EvalImage) -> str:
-    return "\n\n".join([TASK, ROLES, WRITING, describe(image.context, True)])
+    return "\n\n".join(
+        [TASK, ROLES, link_note(image.context.links), WRITING, describe(image.context, True)]
+    )
 
 
 @dataclass

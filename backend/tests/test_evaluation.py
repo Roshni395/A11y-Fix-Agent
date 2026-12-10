@@ -14,6 +14,7 @@ from app.evaluation.calls import CachingProvider
 from app.evaluation.inputs import build_context, prepare_image, scrub_html
 from app.evaluation.report import build_report
 from app.evaluation.runner import ResultStore
+from app.fixer.links import LinkFacts
 from app.gold.store import GoldStore
 from app.llm.base import LLMQuotaExhausted
 from app.llm.fake import FakeProvider
@@ -38,6 +39,7 @@ def png_bytes(kind="PNG", size=(8, 6), mode="RGBA"):
 def candidate(**changes):
     base = {
         "id": "abc",
+        "page_url": "https://example.com/a",
         "alt": ALT,
         "alt_kind": "text",
         "context": {
@@ -74,16 +76,17 @@ def test_empty_and_bare_alt_are_removed_too():
     assert scrub_html("<img src='a.png' alt>", None) == "<img src='a.png'>"
 
 
-def test_named_link_is_worked_out_before_the_title_is_removed():
-    only_title = candidate()
-    only_title["context"] = {
+def test_link_facts_are_worked_out_before_the_aria_label_is_removed():
+    only_label = candidate()
+    only_label["context"] = {
         "outer_html": f'<img alt="{ALT}">',
-        "parent_interactive": f'<a href="/x" title="{ALT}"><img alt="{ALT}"></a>',
+        "parent_interactive": f'<a href="/x" aria-label="{ALT}"><img alt="{ALT}"></a>',
     }
-    context, _ = build_context(only_title, PNG)
+    context, _ = build_context(only_label, PNG)
 
-    assert context.parent_named is True
-    assert "title" not in context.parent_interactive
+    assert (context.links.in_link, context.links.link_has_own_text) == (True, True)
+    assert context.links.decided_role == "decorative"
+    assert "aria-label" not in context.parent_interactive
 
 
 def test_says_where_the_alt_still_shows_in_kept_text():
@@ -275,7 +278,7 @@ def test_pipeline_low_confidence_is_held_back_not_answered(eval_setup):
 
 def test_pipeline_shortcut_for_a_named_link_makes_no_call(eval_setup):
     image = images_of(eval_setup)[1]
-    image.context.parent_named = True
+    image.context.links = LinkFacts(in_link=True, link_has_own_text=True)
     fake = FakeProvider([])
     result = variants.run_variant("C", image, cached(fake, eval_setup.tmp))
 
@@ -536,3 +539,108 @@ def test_report_unblinds_ratings_and_shows_metrics_with_and_without_converted(ra
     ratings = next(t for t in report.tables if t.title.startswith("Human ratings"))
     assert ratings.rows[0][2:] == ["4.00", "5.00", "0.0%"]
     assert "| Variant |" in markdown
+
+
+# --- the link rule in B and C ----------------------------------------------------
+
+CLASSIFY_INFORMATIVE = {"role": "informative", "visible_text": "", "reasoning": "adds info"}
+
+
+def draft_answer(role, alt, confidence=0.9):
+    return {"role": role, "attributes": {"alt": alt}, "visible_text": "",
+            "confidence": confidence, "reasoning": "r"}  # fmt: skip
+
+
+def with_links(eval_setup, **facts):
+    image = images_of(eval_setup)[1]
+    image.context.links = LinkFacts(**facts)
+    return image
+
+
+def test_link_with_its_own_text_makes_c_decorative_without_a_model_call(eval_setup):
+    image = with_links(eval_setup, in_link=True, link_has_own_text=True)
+    fake = FakeProvider([])
+
+    result = variants.run_variant("C", image, cached(fake, eval_setup.tmp))
+
+    assert (result.role, result.alt, result.shortcut, result.calls) == ("decorative", "", True, 0)
+
+
+def test_lone_image_in_a_link_is_functional_and_is_never_classified(eval_setup):
+    image = with_links(eval_setup, in_link=True)
+    fake = FakeProvider([draft_answer("informative", "A kettle"), draft_answer("functional", "Open the shop")])
+
+    result = variants.run_variant("C", image, cached(fake, eval_setup.tmp))
+
+    assert (result.role, result.alt, result.status) == ("functional", "Open the shop", "verified")
+    assert [call.schema.__name__ for call in fake.calls] == ["FixDraft", "FixDraft"]
+    assert result.rejections == [["link_rule", "The image is all there is to its link, so its role is functional."]]
+    assert "the role is functional" in fake.calls[0].prompt
+
+
+def test_a_link_only_to_the_image_is_ignored_and_judged_by_content(eval_setup):
+    image = with_links(eval_setup, in_link=True, link_has_own_text=True, link_to_self=True)
+    fake = FakeProvider([CLASSIFY_INFORMATIVE, draft_answer("informative", "A red kettle")])
+
+    result = variants.run_variant("C", image, cached(fake, eval_setup.tmp))
+
+    assert (result.role, result.shortcut, result.calls) == ("informative", False, 2)
+    assert "The link is ignored" in fake.calls[0].prompt
+
+
+@pytest.mark.parametrize("facts", [{}, {"in_link": True, "link_to_self": True}])
+def test_functional_is_refused_where_no_link_makes_it_so(eval_setup, facts):
+    image = with_links(eval_setup, **facts)
+    functional = {"role": "functional", "visible_text": "", "reasoning": "r"}
+    fake = FakeProvider([functional, CLASSIFY_INFORMATIVE, draft_answer("informative", "A kettle")])
+
+    result = variants.run_variant("C", image, cached(fake, eval_setup.tmp))
+
+    assert (result.role, result.status) == ("informative", "verified")
+    assert result.rejections[0][0] == "link_rule"
+    assert "was rejected: The role is not functional" in fake.calls[1].prompt
+
+
+def test_b_is_told_the_link_facts_and_a_is_not(eval_setup):
+    image = with_links(eval_setup, in_link=True)
+    fake = FakeProvider([answer("functional", "Open the shop"), answer()])
+    provider = cached(fake, eval_setup.tmp)
+
+    variants.run_variant("B", image, provider)
+    variants.run_variant("A", image, provider)
+
+    b_prompt, a_prompt = (call.prompt for call in fake.calls)
+    assert "the link has text or a name of its own besides the image: no" in b_prompt
+    assert "the role is functional" in b_prompt
+    assert "Link facts" not in a_prompt
+
+
+def test_report_counts_agreement_with_the_link_rule(eval_setup):
+    from app.evaluation.report import link_rule_table
+
+    images = images_of(eval_setup)[:2]
+    images[0].links = LinkFacts(in_link=True, link_has_own_text=True)  # decorative
+    images[1].links = LinkFacts()  # settles nothing
+    results = {
+        v: {i.id: variants.Result(v, i.id, "decorative", "", "ok") for i in images} for v in "ABC"
+    }
+
+    table = link_rule_table(images, results)
+
+    assert table.headers[1] == "Match (of 1)"
+    assert [row[1] for row in table.rows] == [1, 1, 1, 1]  # labels, A, B, C: image 0 is decorative
+    assert "1 of 2 images" in table.note
+
+
+def test_rating_set_can_be_made_again_until_someone_has_rated(tmp_path):
+    root = tmp_path / "eval"
+    old = {f"{n:02}": "informative" for n in range(5)}
+    first = rate.freeze_rating_set(root, old, "Roshni")
+    changed = {**old, **{k: "decorative" for k in first}}
+
+    assert rate.freeze_rating_set(root, changed, "Roshni") == first  # frozen
+    assert rate.freeze_rating_set(root, changed, "Roshni", refresh=True) == []  # all decorative now
+
+    (root / "ratings.jsonl").write_text('{"x": 1}\n')
+    with pytest.raises(rate.RatingError, match="can no longer be changed"):
+        rate.freeze_rating_set(root, old, "Roshni", refresh=True)

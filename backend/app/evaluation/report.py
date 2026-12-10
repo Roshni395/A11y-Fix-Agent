@@ -122,7 +122,8 @@ def pipeline_table(images: list[EvalImage], results: dict[str, dict[str, Result]
         ["Failed", status["failed"]],
         ["  of which low confidence", gates["low_confidence"]],
         ["  of which text only from nearby", gates["nearby_text"]],
-        ["Decorative by shortcut (named link, no model call)", sum(r.shortcut for r in c)],
+        ["Decorative by the link rule (link has its own text, no model call)", sum(r.shortcut for r in c)],
+        ["Rejected for breaking the link rule", kinds["link_rule"]],
         ["Rejected by guardrails (answers)", kinds["guardrail"]],
         ["Rejected as invalid model output", kinds["invalid_output"]],
         ["Mean attempts per image", num(sum(r.attempts for r in c) / len(c)) if c else "-"],
@@ -135,6 +136,30 @@ def pipeline_table(images: list[EvalImage], results: dict[str, dict[str, Result]
             ]
         )
     return Table("Pipeline (C) and guardrails", ["", "Images"], rows)
+
+
+def link_rule_table(images: list[EvalImage], results: dict[str, dict[str, Result]]) -> Table:
+    """How often each answer matches the role the link settles, on the images it settles."""
+    settled = [i for i in images if i.links.decided_role]
+    by_role = Counter(i.links.decided_role for i in settled)
+    rows = [["Your labels", sum(i.label == i.links.decided_role for i in settled)]]
+    for variant in VARIANTS:
+        rows.append(
+            [
+                NAMES[variant],
+                sum(
+                    results[variant][i.id].answered
+                    and results[variant][i.id].role == i.links.decided_role
+                    for i in settled
+                ),
+            ]
+        )
+    note = (
+        f"Settled by the link rule: {len(settled)} of {len(images)} images "
+        f"({by_role['decorative']} decorative, {by_role['functional']} functional). "
+        "A never sees the link."
+    )
+    return Table("Agreement with the link rule", ["", f"Match (of {len(settled)})"], rows, note)
 
 
 def ratings_table(root: Path, run_name: str) -> Table:
@@ -202,6 +227,7 @@ def build_report(
             report.tables.append(confusion_table(variant, score(done, results[variant])))
     if done:
         report.tables.append(pipeline_table(done, results))
+        report.tables.append(link_rule_table(done, results))
         leaked = sum(bool(i.alt_in_context) for i in images)
         report.lines.append(
             f"The site's alt is hidden from every variant. In {leaked} images its words still "

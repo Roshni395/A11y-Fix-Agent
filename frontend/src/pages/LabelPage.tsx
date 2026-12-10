@@ -4,6 +4,7 @@ import {
   getNextGold,
   GOLD_LABELS,
   type GoldLabel,
+  type GoldLinks,
   type GoldState,
   labelGold,
   undoGold,
@@ -30,6 +31,26 @@ const CONTEXT_NAMES: [string, string][] = [
   ["file_name", "File name"],
   ["source_url", "Image URL"],
 ];
+
+const yesNo = (value: boolean) => (value ? "yes" : "no");
+
+function LinkFacts({ links }: { links: GoldLinks }) {
+  const rule = links.decided_role
+    ? `${links.decided_role}`
+    : links.link_to_self
+      ? "ignore the link, judge by content"
+      : "no link, judge by content";
+  return (
+    <ul aria-label="Link facts" className="list-none space-y-0.5">
+      <li>In a link or button: {yesNo(links.in_link)}</li>
+      {links.in_link && <li>Link has its own text or name: {yesNo(links.link_has_own_text)}</li>}
+      {links.in_link && (
+        <li>Link only leads to the image itself, its file page or a gallery: {yesNo(links.link_to_self)}</li>
+      )}
+      <li>Link rule: {rule}</li>
+    </ul>
+  );
+}
 
 export default function LabelPage() {
   const [draft, setDraft] = useState(() => localStorage.getItem(NAME_KEY) ?? "");
@@ -203,6 +224,10 @@ export default function LabelPage() {
               <a href={candidate.page_url} target="_blank" rel="noreferrer noopener" className="underline">
                 {candidate.page_url}
               </a>
+            </dd>
+            <dt className="font-medium">Link facts</dt>
+            <dd>
+              <LinkFacts links={candidate.links} />
             </dd>
             {CONTEXT_NAMES.filter(([key]) => candidate.context[key]).map(([key, name]) => (
               <div key={key} className="contents">

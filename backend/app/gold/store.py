@@ -89,6 +89,57 @@ class GoldStore:
         )
         return ids
 
+    def create_recheck(self, name: str, source: str, image_ids: list[str]) -> None:
+        """A pass over chosen images, for looking at them again. Like any pass, it
+        keeps its own labels; apply_recheck copies them over the source's."""
+        path = self.pass_path(name)
+        if path is None or name == source:
+            raise PassError(f"Choose a pass name other than {source!r}: letters, digits, - or _.")
+        if path.is_file():
+            raise PassError(f"Pass {name!r} already exists; delete {path} to make it again.")
+        if self.current().get(name):
+            raise PassError(f"{name!r} has already labelled images under that name.")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(
+                {"name": name, "source": source, "kind": "recheck", "created_at": now(),
+                 "image_ids": image_ids},
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+
+    def apply_recheck(self, name: str, into: str) -> list[tuple[str, str, str]]:
+        """Gives `into` the labels made in the recheck pass `name`, for those images.
+
+        The old labels stay in the log: each new line says what it replaced. Returns
+        (image id, old label, new label). Refused until every image has been relabelled.
+        """
+        path = self.pass_path(name)
+        if path is None or not path.is_file():
+            raise PassError(f"No pass named {name!r}.")
+        ids = json.loads(path.read_text(encoding="utf-8"))["image_ids"]
+        with _lock:
+            current = self.current()
+            new, old = current.get(name, {}), current.get(into, {})
+            missing = [i for i in ids if i not in new]
+            if missing:
+                raise PassError(f"{name} has labelled {len(ids) - len(missing)} of {len(ids)}; finish first.")
+            changes = []
+            for image_id in ids:
+                before, after = old.get(image_id), new[image_id]["label"]
+                if before is None:
+                    raise PassError(f"{into} has no label for {image_id} to replace.")
+                if before.get("recheck") == name:
+                    continue  # already applied
+                append_jsonl(
+                    self.labels_path,
+                    {"type": "label", "image_id": image_id, "labeller": into, "label": after,
+                     "at": now(), "replaces": before["label"], "recheck": name},
+                )
+                changes.append((image_id, before["label"], after))
+            return changes
+
     def _stacks(self) -> dict[str, list[dict]]:
         stacks: dict[str, list[dict]] = defaultdict(list)
         for event in read_jsonl(self.labels_path):

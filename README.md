@@ -305,6 +305,55 @@ gives no hints. Your labels are not in it. Progress is kept in the friend's brow
 The import checks the file against its export. It refuses images not in the export, an
 image labelled twice, unknown roles and a name that already has labels.
 
+## Link rule
+
+Whether an image sits in a link decides a lot, so one rule is applied everywhere: the
+fixer, evaluation variants B and C, the label audit and the labelling cards. It is worked
+out from the saved HTML (`app/fixer/links.py`):
+
+- `in_link`: the image is inside a link or button
+- `link_has_own_text`: that link or button has text, an `aria-label` or an
+  `aria-labelledby` besides the image (a `title` alone does not count)
+- `link_to_self`: the link only leads to an image file, a `File:` page or a gallery anchor
+  (`#...`, or the page's own URL with a fragment)
+
+Then: `link_to_self` means the link is ignored and the role comes from the content; in a
+link with its own text, **decorative**; in a link with nothing else, **functional**. An
+image the link does not settle is judged by its content and is never functional.
+
+In the fixer, a decorative one is settled without a model call, and a functional one skips
+the classification and is drafted as functional. A draft or classification that breaks the
+rule is rejected and asked again with the reason.
+
+**Label audit.** List the labels that contradict the link facts, and make a pass of only
+those to look at again:
+
+```powershell
+.\venv\Scripts\python.exe -m app.gold.audit                                # --labeller Roshni
+.\venv\Scripts\python.exe -m app.gold.audit --make-pass Roshni-recheck
+```
+
+Label that pass at `/label` under the name `Roshni-recheck`. The card shows the link facts
+and what the rule says. When it is finished, copy the new labels over yours; the old ones
+stay in `labels.jsonl`, each new line saying what it replaced:
+
+```powershell
+.\venv\Scripts\python.exe -m app.gold.audit --apply Roshni-recheck
+```
+
+After that, `python -m app.evaluation rating-set --refresh` makes the rating set again from
+the new labels (refused once anyone has rated).
+
+**Content-only export.** For a friend to judge only what the images show:
+
+```powershell
+.\venv\Scripts\python.exe -m app.gold.friend export --content-only --exclude-labelled-by Ayush
+.\venv\Scripts\python.exe -m app.gold.friend kappa --by-link     # also split by what the rule settles
+```
+
+It holds only images the link rule does not settle, offers decorative, informative,
+text-image and complex (keys 1-4), and shows the link facts on each card.
+
 ## Evaluation
 
 Offline, from `data/gold`: no live sites are visited. For every image you labelled
@@ -342,8 +391,10 @@ to rate are done first. A failed answer is kept and not retried unless `--retry-
 given or expected at least once), the confusion matrix, decorative precision and recall,
 guardrail rejections, tokens and average latency. An image the pipeline fails or holds
 back for review counts as wrong; accuracy over answered images is shown beside it. The
-pipeline also takes the agent's shortcut: an image inside a link or button that already has
-a name is marked decorative without a model call. The report counts these.
+pipeline also follows the [link rule](#link-rule) hard: a decorative image in a link with
+text is settled without a model call, and a lone image in a link is drafted as functional.
+Variant B is told the link facts and what they settle; A never sees them. The report counts
+the shortcuts and how often each variant and your labels match the rule.
 
 **Blind rating.** `python -m app.evaluation rating-set` fixes 60 non-decorative images
 (random, seed 42, from your labels only); `run` does it too. Open

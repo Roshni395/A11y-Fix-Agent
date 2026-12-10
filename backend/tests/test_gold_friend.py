@@ -51,8 +51,8 @@ def test_export_picks_labelled_images_at_random_and_hides_the_labels(root):
     assert [item["id"] for item in data["items"]] == ids
     for item in data["items"]:
         assert set(item) == {
-            "id", "page_url", "alt", "alt_kind", "width", "height", "context", "image",
-            "screenshot",
+            "id", "page_url", "alt", "alt_kind", "width", "height", "context", "links",
+            "image", "screenshot",
         }
         assert item["image"].startswith("data:image/png;base64,")
     assert "Roshni" not in files["index.html"]
@@ -223,3 +223,86 @@ def test_blank_svg_stand_ins_are_left_out_of_the_export(root):
     assert blank not in record["image_ids"]
     with pytest.raises(FriendError, match="54 images; 55 are needed"):
         export(root, count=55)
+
+
+# --- the content-only export -------------------------------------------------------
+
+
+@pytest.fixture
+def linked_root(root):
+    """Every third image sits in a link with its own text, every third in a bare link."""
+    path = root / "index.jsonl"
+    records = [json.loads(line) for line in path.read_text().splitlines()]
+    for number, record in enumerate(records):
+        if number % 3 == 1:
+            record["context"]["parent_interactive"] = '<a href="/next"><img></a>'
+            record["context"]["parent_text"] = "Read more"
+        elif number % 3 == 2:
+            record["context"]["parent_interactive"] = '<a href="/next"><img></a>'
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    return root
+
+
+def test_content_only_export_leaves_out_images_the_link_rule_settles(linked_root):
+    from app.gold.links import candidate_links
+
+    dest, record = export(linked_root, count=10, content_only=True)
+    files = unzip(dest)
+    data = page_data(files["index.html"])
+
+    by_id = {c["id"]: c for c in GoldStore(linked_root).candidates()}
+    assert all(candidate_links(by_id[i]).decided_role is None for i in record["image_ids"])
+    assert record["roles"] == ["decorative", "informative", "text-image", "complex"]
+    assert [rule["key"] for rule in data["rules"]] == ["1", "2", "3", "4", "S"]
+    assert "Functional" not in files["RULES.txt"] and "Functional" not in files["index.html"]
+    assert "1-4" in files["README.txt"] and "ignore it" in files["RULES.txt"]
+    assert all(item["links"]["in_link"] is False for item in data["items"])
+
+
+def test_content_only_export_can_leave_out_what_a_friend_already_labelled(linked_root):
+    _, first = export(linked_root, count=8, content_only=True)
+    _, second = export(
+        linked_root, count=8, content_only=True, exclude=frozenset(first["image_ids"]), dest=linked_root / "b.zip"
+    )
+
+    assert not set(first["image_ids"]) & set(second["image_ids"])
+    with pytest.raises(FriendError, match="images; 11 are needed"):
+        export(linked_root, count=11, content_only=True, exclude=frozenset(first["image_ids"]))
+
+
+def test_content_only_import_refuses_functional(linked_root, tmp_path):
+    _, record = export(linked_root, count=5, content_only=True)
+    ids = record["image_ids"]
+
+    bad = labels_file(tmp_path, record, labels=[{"image_id": ids[0], "label": "functional", "at": "2026-12-09T10:00:00Z"}])
+    with pytest.raises(FriendError, match="unknown role 'functional'"):
+        import_labels(linked_root, bad)
+    good = labels_file(tmp_path, record, labels=[{"image_id": ids[0], "label": "complex", "at": "2026-12-09T10:00:00Z"}])
+    assert import_labels(linked_root, good)[:2] == ("Meera", 1)
+
+
+def test_content_only_page_offers_four_roles_and_shows_link_facts(linked_root, tmp_path):
+    dest, _ = export(linked_root, count=3, content_only=True)
+    folder = tmp_path / "unzipped"
+    zipfile.ZipFile(dest).extractall(folder)
+    errors = []
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto((folder / "index.html").as_uri())
+        page.get_by_label("Your name").fill("Meera")
+        page.get_by_role("button", name="Start").click()
+        page.get_by_text("Meera · 0 of 3 done").wait_for()
+
+        buttons = page.get_by_role("group", name="Labels").get_by_role("button").all_inner_texts()
+        assert [b.replace("\n", "") for b in buttons][:4] == ["1decorative", "2informative", "3text-image", "4complex"]
+        assert page.get_by_label("Link facts").inner_text().startswith("In a link or button: no")
+        assert page.get_by_text("ignore it").is_visible()
+        page.keyboard.press("3")
+        page.keyboard.press("5")  # not a key here
+        page.get_by_text("Meera · 1 of 3 done").wait_for()
+        browser.close()
+
+    assert errors == []

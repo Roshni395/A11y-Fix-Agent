@@ -295,7 +295,9 @@ def test_rerun_hits_both_caches(client, scan_id):
     summary, fixes = run(client, scan_id, FakeProvider(answer))
 
     images = [f for f in fixes if f["rule_id"] == "image-alt"]
-    assert summary["classification_cache_hits"] == len(images) == 2
+    assert len(images) == 2
+    # The cart icon is alone in a link, so its role is set by the link, not looked up.
+    assert summary["classification_cache_hits"] == 1
     assert summary["draft_cache_hits"] == sum(f["cached"] for f in fixes) > len(images)
 
 

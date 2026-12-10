@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException
 from app.config import Settings, get_settings
 from app.gold import LABELS, SKIP
 from app.gold.collect import gold_dir
+from app.gold.links import candidate_links
 from app.gold.store import AlreadyLabelled, GoldStore, NothingToUndo
 
 router = APIRouter(prefix="/gold")
@@ -51,6 +52,7 @@ def _view(candidate: dict | None) -> dict | None:
         "width": candidate["width"],
         "height": candidate["height"],
         "context": candidate["context"],
+        "links": candidate_links(candidate).as_dict(),
         "image_url": f"{base}/image",
         "screenshot_url": f"{base}/screenshot" if candidate["screenshot"] else None,
     }
