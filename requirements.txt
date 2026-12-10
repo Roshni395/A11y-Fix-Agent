@@ -6,3 +6,4 @@ playwright==1.65.2
 google-genai==3.6.1
 langgraph==1.2.24
 httpx==0.29.0
+pillow==12.2.0

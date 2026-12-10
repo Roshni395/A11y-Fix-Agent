@@ -42,17 +42,25 @@ class State(TypedDict, total=False):
     tokens: int
     status: Status
     reason: str
+    # Every answer turned down on the way, as (kind, why); kept for evaluation.
+    rejections: list[tuple[str, str]]
+    # Set when review held the draft back: "low_confidence" or "nearby_text".
+    gate: str
 
 
 @dataclass
 class Tools:
-    page: PageSession
-    db: Session
+    # page and db are None when the graph runs offline on saved context.
+    page: PageSession | None
+    db: Session | None
     provider: LLMProvider
 
 
-def _rejected(state: State, reason: str, attempts: int) -> State:
+def _rejected(
+    state: State, reason: str, attempts: int, kind: str = "guardrail"
+) -> State:
     update: State = {
+        "rejections": [*state.get("rejections", []), (kind, reason)],
         "retry": True,
         "cached": False,
         "shortcut": False,
@@ -83,13 +91,16 @@ def _next_writer(state: State) -> str:
     return "classify" if needs_role else "draft"
 
 
-def build_graph(tools: Tools):
+def build_graph(tools: Tools, offline: bool = False):
+    """offline: the state already holds the context. Nothing is gathered from a page,
+    no cache is used, and a verified draft is not applied to any element."""
+
     def ask(state: State, prompt: str, schema: type[BaseModel], key: str) -> State:
         attempts, tokens = state.get("attempts", 0), state.get("tokens", 0)
         try:
             response = tools.provider.generate(prompt, schema, state["context"].image)
         except LLMOutputError as error:
-            update = _rejected(state, str(error), attempts + 1)
+            update = _rejected(state, str(error), attempts + 1, "invalid_output")
             return update | {"tokens": tokens + error.tokens}
         except LLMUnavailableError:
             raise
@@ -102,7 +113,10 @@ def build_graph(tools: Tools):
         return {key: response.data, "retry": False, "tokens": tokens + response.tokens}
 
     def gather(state: State) -> State:
-        context = gather_context(tools.page, state["element"], state["rule_id"])
+        if offline:
+            context = state["context"]
+        else:
+            context = gather_context(tools.page, state["element"], state["rule_id"])
         rule_id = state["rule_id"]
         if rule_id == "image-alt" and context.tracking_pixel:
             return {"context": context, "draft": _decorative(rule_id), "shortcut": True}
@@ -114,6 +128,8 @@ def build_graph(tools: Tools):
 
     def lookup(state: State) -> State:
         update: State = {"cached": False, "classification_cached": False}
+        if offline:
+            return update
         key = cache.draft_key(state["rule_id"], state["context"])
         if draft := cache.load_draft(tools.db, key):
             update |= {"draft": draft, "cached": True}
@@ -152,6 +168,7 @@ def build_graph(tools: Tools):
         if proposal.confidence < CONFIDENCE_THRESHOLD:
             return {
                 "status": Status.NEEDS_REVIEW,
+                "gate": "low_confidence",
                 "reason": f"Confidence below {CONFIDENCE_THRESHOLD}; not applied.",
             }
         if borrowed := borrowed_from_nearby(
@@ -159,16 +176,19 @@ def build_graph(tools: Tools):
         ):
             return {
                 "status": Status.NEEDS_REVIEW,
+                "gate": "nearby_text",
                 "reason": f'"{borrowed}" comes only from nearby text; not applied.',
             }
         return {"retry": False}
 
     def apply(state: State) -> State:
+        if offline:
+            return {"status": Status.VERIFIED, "reason": ""}
         revert = apply_fix(state["element"], state["draft"].attributes.to_dom())
         if failure := check_element(state["element"], state["rule_id"]):
             revert()
             reason = f"axe still fails: {failure}"
-            return _rejected(state, reason, state.get("attempts", 0))
+            return _rejected(state, reason, state.get("attempts", 0), "axe")
         return {"status": Status.VERIFIED, "reason": ""}
 
     def route(otherwise: str):

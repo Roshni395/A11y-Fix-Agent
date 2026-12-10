@@ -305,6 +305,54 @@ gives no hints. Your labels are not in it. Progress is kept in the friend's brow
 The import checks the file against its export. It refuses images not in the export, an
 image labelled twice, unknown roles and a name that already has labels.
 
+## Evaluation
+
+Offline, from `data/gold`: no live sites are visited. For every image you labelled
+(skips left out), the same model, at temperature 0, writes a role and an alt text in
+three ways:
+
+- **A** the image only
+- **B** the image and its saved context
+- **C** the full agent pipeline (context, role classification, guardrails), without
+  applying anything to a page
+
+The provider and model come from `.env`. The site's own alt is never given to any
+variant: every `alt` attribute is removed from the saved HTML, and so is any other
+attribute that repeats it (a link's `title`, an `aria-label`). Captions, file names and
+surrounding text stay, as the real tool sees them. The report says in how many images the
+alt's words still appear in that kept text.
+
+SVG, AVIF and GIF files cannot be sent as they are. SVG is drawn in the browser, AVIF and
+GIF use their first frame, and all are sent as PNG on a grey background (saved in
+`data/eval/images/`). If conversion fails the element screenshot is used. The source of
+each image is recorded, and the report gives the metrics with and without these images.
+
+```powershell
+$env:PYTHONPATH = "backend"
+.\venv\Scripts\python.exe -m app.evaluation run                  # --labeller Roshni --limit N --variants ABC --retry-failed
+.\venv\Scripts\python.exe -m app.evaluation report               # prints the tables, saves data/eval/report.md
+```
+
+`run` makes one call at a time and keeps every call and result under `data/eval/`. When
+the daily quota is used up it stops cleanly; run it again later and it continues, even in
+the middle of an image. A changed model in `.env` starts a new run folder. The 60 images
+to rate are done first. A failed answer is kept and not retried unless `--retry-failed`.
+
+**Metrics** (against your labels, per variant): role accuracy, macro-F1 (over the roles
+given or expected at least once), the confusion matrix, decorative precision and recall,
+guardrail rejections, tokens and average latency. An image the pipeline fails or holds
+back for review counts as wrong; accuracy over answered images is shown beside it. The
+pipeline also takes the agent's shortcut: an image inside a link or button that already has
+a name is marked decorative without a model call. The report counts these.
+
+**Blind rating.** `python -m app.evaluation rating-set` fixes 60 non-decorative images
+(random, seed 42, from your labels only); `run` does it too. Open
+http://localhost:5173/rate and enter your name. Each image comes with its context and the
+three alt texts in a random order, with no variant names. Rate accuracy and usefulness from
+1 to 5 and tick "contains made-up info". The order is kept on the server, and ratings go to
+`data/eval/ratings.jsonl` with the variant behind each one. Only `report` unblinds them and
+averages per variant. An image appears once all three variants have run.
+
 ## Test
 
 ```powershell

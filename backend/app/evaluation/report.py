@@ -1,0 +1,211 @@
+"""All the tables, as plain text for the terminal and as markdown for report.md."""
+
+import json
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from app.evaluation import VARIANTS
+from app.evaluation.inputs import EvalImage
+from app.evaluation.metrics import NONE, Scores, score
+from app.evaluation.rate import read_rating_set, summarise_ratings
+from app.evaluation.runner import ResultStore
+from app.evaluation.variants import Result
+from app.fixer.guardrails import check
+from app.fixer.schemas import Attributes, FixDraft, Role
+from app.gold import LABELS
+
+NAMES = {
+    "A": "A  image only",
+    "B": "B  image + context",
+    "C": "C  full pipeline",
+}
+
+
+@dataclass
+class Table:
+    title: str
+    headers: list[str]
+    rows: list[list[str]]
+    note: str = ""
+
+
+@dataclass
+class Report:
+    lines: list[str] = field(default_factory=list)
+    tables: list[Table] = field(default_factory=list)
+
+    def text(self) -> str:
+        out = [*self.lines]
+        for table in self.tables:
+            out += ["", table.title, "=" * len(table.title)]
+            widths = [
+                max(len(str(row[i])) for row in [table.headers, *table.rows])
+                for i in range(len(table.headers))
+            ]
+            for row in [table.headers, *table.rows]:
+                cells = [str(c).ljust(w) if i == 0 else str(c).rjust(w) for i, (c, w) in enumerate(zip(row, widths))]
+                out.append("  ".join(cells))
+            if table.note:
+                out.append(table.note)
+        return "\n".join(out)
+
+    def markdown(self) -> str:
+        out = ["# Alt text evaluation", "", *self.lines]
+        for table in self.tables:
+            out += ["", f"## {table.title}", ""]
+            out.append("| " + " | ".join(table.headers) + " |")
+            out.append("|" + "|".join([" --- "] + [" ---: "] * (len(table.headers) - 1)) + "|")
+            out += ["| " + " | ".join(str(c) for c in row) + " |" for row in table.rows]
+            if table.note:
+                out += ["", table.note]
+        return "\n".join(out) + "\n"
+
+
+def pct(value: float | None) -> str:
+    return "-" if value is None else f"{value * 100:.1f}%"
+
+
+def num(value: float | None, digits: int = 2) -> str:
+    return "-" if value is None else f"{value:.{digits}f}"
+
+
+def metrics_table(title: str, images: list[EvalImage], results: dict[str, dict[str, Result]], note: str = "") -> Table:
+    rows = []
+    for variant in VARIANTS:
+        if not images:
+            break
+        s = score(images, results[variant])
+        rows.append(
+            [
+                NAMES[variant], s.n, s.answered, pct(s.accuracy), pct(s.accuracy_answered),
+                num(s.macro_f1, 3), pct(s.decorative_precision), pct(s.decorative_recall),
+                sum(s.rejections.values()) if variant == "C" else "-", s.tokens,
+                num(s.tokens / s.n, 0), num(s.seconds_per_image), num(s.calls_per_image),
+            ]
+        )  # fmt: skip
+    headers = [
+        "Variant", "Images", "Answered", "Role accuracy", "Acc. (answered)", "Macro-F1",
+        "Decor. prec.", "Decor. recall", "Guardrail rejections", "Tokens", "Tokens/img",
+        "Latency s/img", "Calls/img",
+    ]  # fmt: skip
+    return Table(title, headers, rows, note)
+
+
+def confusion_table(variant: str, s: Scores) -> Table:
+    columns = [*LABELS, NONE]
+    rows = [
+        [f"{true} (true)", *[s.confusion.get((true, pred), 0) for pred in columns]]
+        for true in LABELS
+    ]
+    return Table(f"Confusion matrix, {NAMES[variant]} (rows: your label, columns: answer)",
+                 ["", *columns], rows)  # fmt: skip
+
+
+def would_be_rejected(image: EvalImage, result: Result) -> bool:
+    if not (result.answered and result.role):
+        return False
+    draft = FixDraft(
+        role=Role(result.role), attributes=Attributes(alt=result.alt), confidence=1, reasoning=""
+    )
+    return bool(check("image-alt", draft, image.context))
+
+
+def pipeline_table(images: list[EvalImage], results: dict[str, dict[str, Result]]) -> Table:
+    c = [results["C"][i.id] for i in images]
+    status = Counter(r.status for r in c)
+    kinds = Counter(kind for r in c for kind, _ in r.rejections or [])
+    gates = Counter(r.gate for r in c if r.gate)
+    rows = [
+        ["Verified", status["verified"]],
+        ["Held back for review", status["needs_review"]],
+        ["Failed", status["failed"]],
+        ["  of which low confidence", gates["low_confidence"]],
+        ["  of which text only from nearby", gates["nearby_text"]],
+        ["Decorative by shortcut (named link, no model call)", sum(r.shortcut for r in c)],
+        ["Rejected by guardrails (answers)", kinds["guardrail"]],
+        ["Rejected as invalid model output", kinds["invalid_output"]],
+        ["Mean attempts per image", num(sum(r.attempts for r in c) / len(c)) if c else "-"],
+    ]
+    for variant in ("A", "B"):
+        rows.append(
+            [
+                f"{variant}: answers the guardrails would reject (not applied)",
+                sum(would_be_rejected(i, results[variant][i.id]) for i in images),
+            ]
+        )
+    return Table("Pipeline (C) and guardrails", ["", "Images"], rows)
+
+
+def ratings_table(root: Path, run_name: str) -> Table:
+    summary = summarise_ratings(root / "ratings.jsonl", run_name)
+    rows = [
+        [NAMES[v], s["n"], num(s["accuracy"]), num(s["usefulness"]), pct(s["made_up"])]
+        for v in VARIANTS
+        if (s := summary.get(v))
+    ]
+    wanted = len(read_rating_set(root) or [])
+    note = f"Ratings are unblinded here only. The rating set holds {wanted} images; 1 is worst, 5 is best."
+    if not rows:
+        note = "No ratings yet. Rate at /rate. " + note
+    return Table(
+        "Human ratings (unblinded)",
+        ["Variant", "Ratings", "Accuracy", "Usefulness", "Made-up info"],
+        rows,
+        note,
+    )
+
+
+def read_manifest(run: Path) -> dict[str, dict]:
+    path = run / "images.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def build_report(
+    images: list[EvalImage], run: Path, root: Path, model: str, labeller: str
+) -> Report:
+    store = ResultStore(run)
+    results = {variant: store.all(variant) for variant in VARIANTS}
+    manifest = read_manifest(run)
+    for image in images:
+        image.image_source = manifest.get(image.id, {}).get("source", image.image_source)
+    done = [i for i in images if all(i.id in results[v] for v in VARIANTS)]
+    original = [i for i in done if i.image_source == "file"]
+    other = [i for i in done if i.image_source not in ("file",)]
+
+    report = Report(
+        lines=[
+            f"Model: {model}. Labels: {labeller}'s, skips left out.",
+            f"Labelled images: {len(images)}. Finished by all three variants: {len(done)}; "
+            f"still to run: {len(images) - len(done)}.",
+            "Latency is wall time per image, including any waiting between retries.",
+        ]
+    )
+    sources = Counter((i.image_source, i.image_format) for i in done)
+    report.tables.append(
+        Table(
+            "Where each image came from",
+            ["Source", "Original format", "Images"],
+            [[s, f, n] for (s, f), n in sorted(sources.items())],
+            "file: sent as it is. converted: SVG drawn in a browser, AVIF/GIF first frame, "
+            "as PNG on grey. screenshot: conversion failed.",
+        )
+    )
+    report.tables.append(metrics_table("Role metrics, all images", done, results))
+    report.tables.append(
+        metrics_table("Role metrics, without converted images (original PNG, JPEG, WebP only)",
+                      original, results)
+    )  # fmt: skip
+    report.tables.append(metrics_table("Role metrics, converted images only", other, results))
+    for variant in VARIANTS:
+        if done:
+            report.tables.append(confusion_table(variant, score(done, results[variant])))
+    if done:
+        report.tables.append(pipeline_table(done, results))
+        leaked = sum(bool(i.alt_in_context) for i in images)
+        report.lines.append(
+            f"The site's alt is hidden from every variant. In {leaked} images its words still "
+            "appear in kept context text (a caption, link text or surrounding text)."
+        )
+    report.tables.append(ratings_table(root, run.name))
+    return report

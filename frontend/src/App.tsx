@@ -2,6 +2,7 @@ import { Link, Route, Routes } from "react-router-dom";
 import FixPage from "./pages/FixPage";
 import HomePage from "./pages/HomePage";
 import LabelPage from "./pages/LabelPage";
+import RatePage from "./pages/RatePage";
 import ReviewPage from "./pages/ReviewPage";
 import ScanPage from "./pages/ScanPage";
 
@@ -13,9 +14,14 @@ export default function App() {
           <Link to="/" className="font-semibold">
             A11y Fix Agent
           </Link>
-          <Link to="/label" className="text-sm underline">
-            Label images
-          </Link>
+          <span className="flex gap-4 text-sm">
+            <Link to="/label" className="underline">
+              Label images
+            </Link>
+            <Link to="/rate" className="underline">
+              Rate alt texts
+            </Link>
+          </span>
         </nav>
       </header>
       <main className="mx-auto max-w-4xl px-4 py-6">
@@ -25,6 +31,7 @@ export default function App() {
           <Route path="/scan/:scanId/fix" element={<FixPage />} />
           <Route path="/scan/:scanId/review" element={<ReviewPage />} />
           <Route path="/label" element={<LabelPage />} />
+          <Route path="/rate" element={<RatePage />} />
         </Routes>
       </main>
     </div>

@@ -145,3 +145,20 @@ export const getNextGold = (labeller: string) =>
 export const labelGold = (imageId: string, labeller: string, label: GoldLabel) =>
   post<GoldState>("/gold/labels", { image_id: imageId, labeller, label });
 export const undoGold = (labeller: string) => post<GoldState>("/gold/undo", { labeller });
+
+export type RateText = { slot: number; text: string | null };
+export type RateItem = {
+  image_id: string;
+  page_url: string;
+  image_url: string;
+  screenshot_url: string;
+  context: Record<string, string>;
+  texts: RateText[];
+};
+export type RateState = { item: RateItem | null; done: number; total: number; waiting: number };
+export type SlotRating = { slot: number; accuracy: number; usefulness: number; made_up: boolean };
+
+export const getNextRating = (rater: string) =>
+  request<RateState>(`/eval/next?rater=${encodeURIComponent(rater)}`);
+export const sendRatings = (imageId: string, rater: string, ratings: SlotRating[]) =>
+  post<RateState>("/eval/ratings", { image_id: imageId, rater, ratings });

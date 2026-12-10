@@ -30,8 +30,10 @@ class GeminiProvider(LLMProvider):
         model: str,
         client: genai.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        temperature: float | None = None,
     ):
         self.model = model
+        self.temperature = temperature
         self._sleep = sleep
         self._client = client or genai.Client(
             api_key=api_key,
@@ -48,6 +50,7 @@ class GeminiProvider(LLMProvider):
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
             response_json_schema=schema.model_json_schema(),
+            temperature=self.temperature,
         )
         with _call_lock:
             response = self._call(contents, config)

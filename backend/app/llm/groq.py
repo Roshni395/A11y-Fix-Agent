@@ -33,8 +33,10 @@ class GroqProvider(LLMProvider):
         model: str,
         client: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        temperature: float | None = None,
     ):
         self.model = model
+        self.temperature = temperature
         self._sleep = sleep
         self._headers = {"Authorization": f"Bearer {api_key}"}
         self._client = client or httpx.Client(timeout=REQUEST_TIMEOUT_SECONDS)
@@ -60,6 +62,8 @@ class GroqProvider(LLMProvider):
                 },
             },
         }
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
         if self.model.startswith("qwen/"):
             # Thinking tokens would count against the small per-minute allowance.
             body["reasoning_effort"] = "none"
