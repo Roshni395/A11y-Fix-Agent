@@ -52,7 +52,6 @@ def test_a_button_is_treated_like_a_link():
     "href",
     [
         "#gallery-3",
-        "#",
         "/images/big.JPG?w=1200",
         "https://cdn.example.com/a/b/photo.webp",
         "/wiki/File:Cat.jpg",
@@ -68,7 +67,7 @@ def test_links_to_the_image_its_file_page_or_a_gallery_are_to_self(href):
     assert result.link_to_self and result.decided_role is None
 
 
-@pytest.mark.parametrize("href", ["/next", "https://other.com/page", "/wiki/Cat", "", "/other#top"])
+@pytest.mark.parametrize("href", ["/next", "https://other.com/page", "/wiki/Cat", "", "/other#top", "#", "javascript:void(0)", "JavaScript:;"])
 def test_other_links_are_not_to_self(href):
     assert not points_to_self(href, PAGE)
 

@@ -48,6 +48,10 @@ def points_to_self(href: str, page_url: str = "") -> bool:
     href = href.strip()
     if not href:
         return False
+    # A bare "#" or a javascript: URL is a script hook, not a link to anything: the link
+    # says nothing about the image, so the content decides.
+    if href == "#" or href.lower().startswith(("javascript:", "#!")):
+        return False
     if href.startswith("#"):
         return True
     path = unquote(urlsplit(href).path)
