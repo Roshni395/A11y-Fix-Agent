@@ -46,8 +46,8 @@ def check(
             return f'{name} must not start with "image of" or "picture of".'
         if rule_id in IMAGE_RULES and _repeats(value, context):
             return (
-                f"{name} repeats text next to the image. If that text already says "
-                "it, the image is decorative."
+                f"{name} repeats text next to the image. Describe what the picture "
+                "shows that the text does not say."
             )
         seen = f"{seen_text} {draft.visible_text}"
         if invented := _invented_names(value, context, seen):
@@ -56,6 +56,14 @@ def check(
                 "Use only names found there, and sentence case."
             )
     return ""
+
+
+def too_long(draft: FixDraft) -> str:
+    """The first text over the limit, or ""."""
+    attributes = draft.attributes.to_dom()
+    return next(
+        (v for n in TEXT_ATTRIBUTES if len(v := attributes.get(n, "")) > MAX_TEXT), ""
+    )
 
 
 def _check_image_role(rule_id: str, role: Role | None, attributes: dict) -> str:
@@ -116,7 +124,8 @@ def borrowed_from_nearby(
 ) -> str:
     """Return a name or phrase found only in text near the element, or "".
 
-    Nearby text may belong to a neighbouring item, so a person should check it.
+    Nearby text may belong to a neighbouring item, so a person should check it. The
+    page title, main heading, the image's caption and its own link belong to the image.
     """
     if rule_id not in (*IMAGE_RULES, "link-name"):
         return ""
@@ -128,16 +137,15 @@ def borrowed_from_nearby(
                 context.parent_text,
                 context.source_url,
                 context.file_name,
+                context.page_title,
+                context.main_heading,
+                context.figcaption,
                 seen_text,
                 draft.visible_text,
             ]
         )
     )
-    nearby = _normalise(
-        " ".join(
-            [context.nearest_heading, context.surrounding_text, context.figcaption]
-        )
-    )
+    nearby = _normalise(" ".join([context.nearest_heading, context.surrounding_text]))
     nearby_words = set(nearby.split())
     for name, value in draft.attributes.to_dom().items():
         if name not in TEXT_ATTRIBUTES:

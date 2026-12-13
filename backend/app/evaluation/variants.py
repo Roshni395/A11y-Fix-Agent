@@ -2,9 +2,12 @@
 
 A: the image alone. B: the image and the saved page context, one call. C: the agent's
 own graph (classify, draft, guardrails, up to three attempts), run offline.
+
+C2 is C after the caption, name and length fixes. It is stored under its own name, so C's
+earlier results stay to compare with.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pydantic import Field
 
@@ -21,6 +24,7 @@ TASK = (
     "on its page, then write alt. For a decorative image alt is an empty string."
 )
 ANSWERED = ("ok", Status.VERIFIED.value)
+PIPELINES = ("C", "C2")
 
 
 class EvalAnswer(Strict):
@@ -114,6 +118,6 @@ def run_pipeline(image: EvalImage, provider: CachingProvider) -> Result:
 
 
 def run_variant(variant: str, image: EvalImage, provider: CachingProvider) -> Result:
-    if variant == "C":
-        return run_pipeline(image, provider)
+    if variant in PIPELINES:
+        return replace(run_pipeline(image, provider), variant=variant)
     return run_single(variant, image, provider)

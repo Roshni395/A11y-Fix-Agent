@@ -44,6 +44,9 @@ DESCRIBE = """(element) => {
     (size("width") <= 2 && size("height") <= 2) ||
     (box.width > 0 && box.height > 0 && box.width <= 2 && box.height <= 2));
 
+  // Only a lone h1 is the page's heading; several are usually item headlines.
+  const tops = document.querySelectorAll("h1");
+
   const source = element.currentSrc || element.src || "";
   return {
     tracking_pixel: tiny,
@@ -52,6 +55,7 @@ DESCRIBE = """(element) => {
     parent_interactive: parent ? parent.outerHTML : "",
     parent_text: parent ? clean(parent.innerText) : "",
     nearest_heading: heading,
+    main_heading: tops.length === 1 ? clean(tops[0].innerText) : "",
     figcaption: clean(element.closest("figure")?.querySelector("figcaption")?.innerText),
     surrounding_text: surrounding.slice(0, root ? 600 : 300),
     source: typeof source === "string" ? source : "",
@@ -79,6 +83,7 @@ class ElementContext:
     file_name: str = ""
     source_url: str = ""
     page_title: str = ""
+    main_heading: str = ""
     image: bytes | None = field(default=None, repr=False)
     source_bytes: bytes | None = field(default=None, repr=False)
     # A blank 1x1 stand-in, which many different images can share.

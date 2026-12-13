@@ -2,11 +2,15 @@
                                       [--retry-failed]
        python -m app.evaluation rating-set [--labeller NAME]
        python -m app.evaluation report [--labeller NAME]
+       python -m app.evaluation compare [--labeller NAME]
        python -m app.evaluation after-recheck [--pass-name NAME] [--labeller NAME]
 
 run asks the model one call at a time and keeps every answer in data/eval/, so it can
 be run again after the daily quota resets. report prints every table and writes
 data/eval/report.md.
+
+compare saves the dev and test split (once) and prints role accuracy and unanswered
+counts for A, B, C and C2 on each. To make C2: run --variants C2.
 
 after-recheck is for when the re-check pass is finished: it gives your labels the pass's
 new ones, makes the rating set again from the labels, then runs everything (as run does,
@@ -15,6 +19,7 @@ stopping cleanly at the daily quota).
 
 import argparse
 import json
+import re
 import sys
 
 from app.config import get_settings
@@ -23,8 +28,9 @@ from app.evaluation import DEFAULT_LABELLER, TEMPERATURE, VARIANTS, eval_dir, mo
 from app.evaluation.calls import CachingProvider
 from app.evaluation.inputs import gold_labels, load_images
 from app.evaluation.rate import RatingError, freeze_rating_set, rating_set_path
-from app.evaluation.report import build_report
+from app.evaluation.report import build_comparison, build_report
 from app.evaluation.runner import ResultStore, ordered, run
+from app.evaluation.split import freeze_split
 from app.gold.collect import gold_dir
 from app.gold.store import GoldStore, PassError
 from app.llm.provider import build_provider
@@ -40,7 +46,7 @@ def frozen_labeller(root, given: str | None) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["run", "rating-set", "report", "after-recheck"])
+    parser.add_argument("command", choices=["run", "rating-set", "report", "compare", "after-recheck"])
     parser.add_argument("--labeller", help=f"whose labels are the truth (default {DEFAULT_LABELLER})")
     parser.add_argument("--limit", type=int, help="most new results to make in this run")
     parser.add_argument("--variants", default="".join(VARIANTS))
@@ -75,6 +81,15 @@ def main() -> None:
         print(f"\nSaved {root / 'report.md'}")
         return
 
+    if args.command == "compare":
+        images = load_images(gold, root, labeller, with_images=False)
+        sides = freeze_split(root, gold_labels(GoldStore(gold), labeller), labeller)
+        comparison = build_comparison(images, run_path, sides)
+        print(comparison.text())
+        (root / "compare.md").write_text(comparison.markdown(), encoding="utf-8")
+        print(f"\nSaved {root / 'compare.md'}")
+        return
+
     if args.command == "after-recheck":
         name = args.pass_name or f"{labeller}-recheck"
         try:
@@ -89,7 +104,7 @@ def main() -> None:
         except RatingError as error:
             print(f"Rating set kept as it is: {error}")
 
-    variants = tuple(v for v in args.variants.upper() if v in VARIANTS)
+    variants = tuple(re.findall(r"C2|[ABC]", args.variants.upper()))
     try:
         inner = build_provider(settings, TEMPERATURE)
     except LLMNotConfigured as error:

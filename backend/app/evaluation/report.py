@@ -195,6 +195,31 @@ def read_manifest(run: Path) -> dict[str, dict]:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
+def build_comparison(images: list[EvalImage], run: Path, sides: dict[str, list[str]]) -> Report:
+    """A, B, C and C2 on each side of the split, over the images all four have finished."""
+    names = {**NAMES, "C2": "C2 fixed pipeline"}
+    store = ResultStore(run)
+    results = {variant: store.all(variant) for variant in names}
+    report = Report(lines=["Role accuracy counts an unanswered image as wrong."])
+    for side in ("test", "dev"):
+        wanted = set(sides[side])
+        here = [i for i in images if i.id in wanted]
+        done = [i for i in here if all(i.id in results[v] for v in names)]
+        report.lines.append(f"{side}: {len(done)} of {len(here)} images finished by all four.")
+        for title, chosen in (
+            ("judged by content", [i for i in done if i.links.decided_role is None]),
+            ("all images", done),
+        ):
+            rows = []
+            for variant, name in names.items():
+                if chosen:
+                    s = score(chosen, results[variant])
+                    rows.append([name, s.n, pct(s.accuracy), s.n - s.answered])
+            headers = ["Variant", "Images", "Role accuracy", "Unanswered"]
+            report.tables.append(Table(f"{side.upper()}, {title}", headers, rows))
+    return report
+
+
 def build_report(
     images: list[EvalImage], run: Path, root: Path, model: str, labeller: str
 ) -> Report:

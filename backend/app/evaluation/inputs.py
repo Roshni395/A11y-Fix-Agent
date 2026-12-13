@@ -31,7 +31,8 @@ MAX_SIDE = 1568
 
 HTML_FIELDS = ("outer_html", "parent_interactive")
 TEXT_FIELDS = (
-    "page_title", "nearest_heading", "figcaption", "surrounding_text", "parent_text",
+    "page_title", "main_heading", "nearest_heading", "figcaption", "surrounding_text",
+    "parent_text",
 )  # fmt: skip
 # Attributes that locate or style the element; they are context, not the answer.
 KEEP_ATTRIBUTES = {"src", "srcset", "href", "class", "id", "style", "width", "height"}

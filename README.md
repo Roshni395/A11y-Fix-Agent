@@ -80,7 +80,7 @@ with axe's reason. Colour fixes can be approved or rejected but not edited.
 |--------|---------|
 | `verified` | Passes axe and the guardrails. **Not** a check that the text is accurate |
 | `third_party` | Inserted by an ad network (a host in `backend/app/ad_domains.txt`, or inside its iframe). Not sent to the model |
-| `needs_review` | Not applied: confidence below 0.7, or an image or link text uses a name or phrase found only in nearby text |
+| `needs_review` | Not applied: confidence below 0.7, or an image or link text uses a name or phrase found only in nearby text (the page title, main heading, image caption and the image's own link do not count as nearby) |
 | `failed` | See `reason`: rejected three times, or the element changed |
 | `not_supported` | Rule outside this version |
 | `not_attempted` | The model stopped being available before this element |
@@ -394,12 +394,20 @@ each image is recorded, and the report gives the metrics with and without these 
 $env:PYTHONPATH = "backend"
 .\venv\Scripts\python.exe -m app.evaluation run                  # --labeller Roshni --limit N --variants ABC --retry-failed
 .\venv\Scripts\python.exe -m app.evaluation report               # prints the tables, saves data/eval/report.md
+.\venv\Scripts\python.exe -m app.evaluation run --variants C2    # the fixed pipeline
+.\venv\Scripts\python.exe -m app.evaluation compare              # A, B, C, C2 on test and dev
 ```
 
 `run` makes one call at a time and keeps every call and result under `data/eval/`. When
 the daily quota is used up it stops cleanly; run it again later and it continues, even in
 the middle of an image. A changed model in `.env` starts a new run folder. The 60 images
 to rate are done first. A failed answer is kept and not retried unless `--retry-failed`.
+
+**C2, dev and test.** C2 is the pipeline after the fixes in
+[docs/diagnosis.md](docs/diagnosis.md), stored beside C's earlier results. C's saved results
+were made before the fixes (commit 61aff4f), so do not pass `--retry-failed` with C: it would
+overwrite them with the new pipeline. `compare` splits the labelled images in half, stratified
+by label (seed 42), and saves the split to `data/eval/split.json`. Debug on dev only.
 
 **Metrics** (against your labels, per variant): role accuracy, macro-F1 (over the roles
 given or expected at least once), the confusion matrix, decorative precision and recall,

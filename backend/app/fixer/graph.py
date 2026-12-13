@@ -15,7 +15,7 @@ from sqlmodel import Session
 from app.fixer import cache, prompts
 from app.fixer.context import ElementContext, gather_context
 from app.fixer.dom import apply_fix, check_element
-from app.fixer.guardrails import borrowed_from_nearby, check
+from app.fixer.guardrails import MAX_TEXT, borrowed_from_nearby, check, too_long
 from app.fixer.rules import IMAGE_RULES
 from app.fixer.prompts import FUNCTIONAL_REASON
 from app.fixer.schemas import Attributes, Classification, FixDraft, Role, Status
@@ -49,6 +49,8 @@ class State(TypedDict, total=False):
     gate: str
     # The role the link around the image settles; a draft in any other role is rejected.
     forced_role: Role
+    # A too-long text has already been sent back once to be shortened.
+    shortened: bool
 
 
 @dataclass
@@ -87,6 +89,14 @@ def _decorative(rule_id: str) -> FixDraft:
         confidence=1,
         reasoning="The link or button around it already has text or a name of its own.",
     )
+
+
+def _in_role(rule_id: str, role: Role, proposal: FixDraft) -> FixDraft:
+    """The draft writes the text; the role stays the one classify chose."""
+    update: dict = {"role": role}
+    if role == Role.DECORATIVE:
+        update["attributes"] = _decorative(rule_id).attributes
+    return proposal.model_copy(update=update)
 
 
 def _link_rule(state: State, proposal: FixDraft) -> str:
@@ -191,6 +201,14 @@ def build_graph(tools: Tools, offline: bool = False):
         update = ask(state, prompt, FixDraft, "draft")
         if "draft" in update:
             update["attempts"] = state.get("attempts", 0) + 1
+            # A role reused from an identical image elsewhere was not chosen for this
+            # context, so there the draft may still use another. A role the link settles
+            # is left to review, which sends the text back to be written again.
+            reused = state.get("classification_cached", False)
+            found = state.get("classification")
+            kept = found and not reused and not state.get("forced_role")
+            if kept and state["rule_id"] in IMAGE_RULES:
+                update["draft"] = _in_role(state["rule_id"], found.role, update["draft"])
         return update
 
     def review(state: State) -> State:
@@ -200,7 +218,18 @@ def build_graph(tools: Tools, offline: bool = False):
         if problem := _link_rule(state, proposal):
             return _rejected(state, problem, state.get("attempts", 0), "link_rule")
         if problem := check(state["rule_id"], proposal, state["context"], seen):
-            return _rejected(state, problem, state.get("attempts", 0))
+            update = _rejected(state, problem, state.get("attempts", 0))
+            long = too_long(proposal)
+            if long and not state.get("shortened") and problem.endswith(f"limit is {MAX_TEXT}."):
+                # Asked once to shorten, even when this was the last attempt.
+                update.pop("status", None)
+                update.pop("reason", None)
+                update["shortened"] = True
+                update["feedback"] = (
+                    f'{problem} Shorten this text to at most {MAX_TEXT} characters, '
+                    f'keeping what matters most: "{long}"'
+                )
+            return update
         if proposal.confidence < CONFIDENCE_THRESHOLD:
             return {
                 "status": Status.NEEDS_REVIEW,

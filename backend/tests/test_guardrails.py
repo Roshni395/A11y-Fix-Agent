@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from pydantic import ValidationError
 from sqlmodel import Session
@@ -138,6 +140,14 @@ def test_names_and_headlines_borrowed_from_nearby(rule_id, text, borrowed):
     name = "alt" if rule_id == "image-alt" else "aria_label"
 
     assert borrowed_from_nearby(rule_id, draft(**{name: text}), CARD) == borrowed
+
+
+@pytest.mark.parametrize("field", ["page_title", "main_heading", "figcaption"])
+def test_a_name_from_the_title_heading_or_caption_is_the_images_own(field):
+    context = replace(CARD, **{field: "Kubhendrakumar on the West Bengal report"})
+
+    for text in ("Video with G. Kubhendrakumar", "Watch the West Bengal report"):
+        assert borrowed_from_nearby("image-alt", draft(alt=text), context) == ""
 
 
 def test_a_name_readable_in_the_image_is_not_borrowed():

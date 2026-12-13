@@ -9,10 +9,10 @@ import pytest
 from PIL import Image
 
 from app.config import Settings, get_settings
-from app.evaluation import calls, inputs, metrics, model_id, rate, runner, variants
+from app.evaluation import calls, inputs, metrics, model_id, rate, runner, split, variants
 from app.evaluation.calls import CachingProvider
 from app.evaluation.inputs import build_context, prepare_image, scrub_html
-from app.evaluation.report import build_report
+from app.evaluation.report import build_comparison, build_report
 from app.evaluation.runner import ResultStore
 from app.fixer.links import LinkFacts
 from app.gold.store import GoldStore
@@ -284,6 +284,89 @@ def test_pipeline_shortcut_for_a_named_link_makes_no_call(eval_setup):
 
     assert (result.role, result.alt, result.shortcut, result.calls) == ("decorative", "", True, 0)
     assert fake.calls == []
+
+
+def pipeline_answers(role, *drafts):
+    classification = {"role": role, "visible_text": "", "reasoning": "r"}
+    return FakeProvider(
+        [classification]
+        + [
+            {"role": as_role, "attributes": {"alt": alt}, "confidence": 0.9, "reasoning": "r"}
+            for as_role, alt in drafts
+        ]
+    )
+
+
+def test_draft_cannot_change_the_role_classify_chose(eval_setup):
+    image = images_of(eval_setup)[1]
+    fake = pipeline_answers("informative", ("decorative", ""), ("decorative", "A red kettle"))
+
+    result = variants.run_variant("C2", image, cached(fake, eval_setup.tmp))
+
+    assert (result.variant, result.role, result.alt) == ("C2", "informative", "A red kettle")
+    assert result.status == "verified" and "non-empty" in result.rejections[0][1]
+    assert "already decided" in fake.calls[1].prompt
+
+
+def test_draft_cannot_give_a_decorative_image_a_text(eval_setup):
+    image = images_of(eval_setup)[1]
+    fake = pipeline_answers("decorative", ("informative", "A red kettle"))
+
+    result = variants.run_variant("C2", image, cached(fake, eval_setup.tmp))
+
+    assert (result.role, result.alt, result.status) == ("decorative", "", "verified")
+
+
+def test_a_long_text_is_sent_back_once_to_be_shortened_even_on_the_last_attempt(eval_setup):
+    image = images_of(eval_setup)[1]
+    long = "A red kettle " * 12
+    bad = ("informative", "Image of a kettle")
+    fake = pipeline_answers("informative", bad, ("informative", ""), ("informative", long), ("informative", "A kettle"))
+
+    result = variants.run_variant("C2", image, cached(fake, eval_setup.tmp))
+
+    assert (result.status, result.alt, result.attempts) == ("verified", "A kettle", 4)
+    assert "Shorten this text" in fake.calls[-1].prompt and long.strip() in fake.calls[-1].prompt
+
+
+def test_a_text_still_too_long_after_shortening_fails(eval_setup):
+    image = images_of(eval_setup)[1]
+    fake = pipeline_answers("informative", *[("informative", "x" * n) for n in (130, 131, 132)])
+
+    result = variants.run_variant("C2", image, cached(fake, eval_setup.tmp))
+
+    assert (result.status, result.attempts) == ("failed", 3)
+
+
+def test_split_is_half_of_each_label_repeatable_and_kept(tmp_path):
+    labels = {f"{n:03}": ("complex" if n < 15 else "informative") for n in range(41)}
+
+    sides = split.freeze_split(tmp_path, labels, "Roshni")
+
+    assert sides == split.make_split(labels)
+    assert sorted(sides["dev"] + sides["test"]) == sorted(labels)
+    assert abs(len(sides["dev"]) - len(sides["test"])) <= 1
+    for label in ("complex", "informative"):
+        dev, test = (sum(labels[i] == label for i in sides[s]) for s in split.SPLITS)
+        assert abs(dev - test) <= 1
+    assert split.freeze_split(tmp_path, {}, "Roshni") == sides
+
+
+def test_comparison_covers_all_four_on_each_side(eval_setup):
+    images = images_of(eval_setup)
+    run_path = eval_setup.root / "runs" / "r"
+    for image in images:
+        for variant in ("A", "B", "C", "C2"):
+            status = "needs_review" if variant == "C" else "ok"
+            ResultStore(run_path).save(variants.Result(variant, image.id, image.label, "alt", status))
+    ids = [i.id for i in images]
+
+    report = build_comparison(images, run_path, {"dev": ids[:3], "test": ids[3:]})
+
+    everything = next(t for t in report.tables if t.title == "DEV, all images")
+    assert [row[1:] for row in everything.rows] == [
+        [3, "100.0%", 0], [3, "100.0%", 0], [3, "0.0%", 3], [3, "100.0%", 0]
+    ]  # fmt: skip
 
 
 # --- calls are kept, runs resume -------------------------------------------------
