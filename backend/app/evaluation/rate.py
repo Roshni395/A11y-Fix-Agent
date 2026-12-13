@@ -140,13 +140,28 @@ class RatingStore:
             )
 
 
-def summarise_ratings(path: Path, run_name: str) -> dict[str, dict]:
-    """variant -> n, mean accuracy, mean usefulness, share marked as made-up."""
-    rows: dict[str, list[dict]] = defaultdict(list)
+def rated_image_ids(path: Path, run_name: str, allowed: set[str] | None = None) -> set[str]:
+    """Images with at least one blind rating in this run (only the rating set's, if given)."""
+    return {
+        e["image_id"]
+        for e in read_jsonl(path)
+        if e["run"] == run_name and (allowed is None or e["image_id"] in allowed)
+    }
+
+
+def summarise_ratings(path: Path, run_name: str, allowed: set[str] | None = None) -> dict[str, dict]:
+    """variant -> n, mean accuracy, mean usefulness, share marked as made-up.
+
+    Only images that were actually rated count (and, if allowed is given, only those in
+    the rating set); an image rated twice by the same rater counts once, the latest."""
+    latest: dict[tuple[str, str], dict] = {}
     for entry in read_jsonl(path):
-        if entry["run"] == run_name:
-            for variant, rating in entry["ratings"].items():
-                rows[variant].append(rating)
+        if entry["run"] == run_name and (allowed is None or entry["image_id"] in allowed):
+            latest[(entry["image_id"], entry["rater"])] = entry
+    rows: dict[str, list[dict]] = defaultdict(list)
+    for entry in latest.values():
+        for variant, rating in entry["ratings"].items():
+            rows[variant].append(rating)
     return {
         variant: {
             "n": len(found),

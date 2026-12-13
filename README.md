@@ -420,7 +420,8 @@ http://localhost:5173/rate and enter your name. Each image comes with its contex
 three alt texts in a random order, with no variant names. Rate accuracy and usefulness from
 1 to 5 and tick "contains made-up info". The order is kept on the server, and ratings go to
 `data/eval/ratings.jsonl` with the variant behind each one. Only `report` unblinds them and
-averages per variant. An image appears once all three variants have run.
+averages per variant, using only the images actually rated (not all 60) and saying how many
+there were in the table title. An image appears once all three variants have run.
 
 ## Test
 

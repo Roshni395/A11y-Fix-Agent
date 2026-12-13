@@ -8,7 +8,7 @@ from pathlib import Path
 from app.evaluation import VARIANTS
 from app.evaluation.inputs import EvalImage
 from app.evaluation.metrics import NONE, Scores, score
-from app.evaluation.rate import read_rating_set, summarise_ratings
+from app.evaluation.rate import rated_image_ids, read_rating_set, summarise_ratings
 from app.evaluation.runner import ResultStore
 from app.evaluation.variants import Result
 from app.fixer.guardrails import check
@@ -162,19 +162,28 @@ def link_rule_table(images: list[EvalImage], results: dict[str, dict[str, Result
     return Table("Agreement with the link rule", ["", f"Match (of {len(settled)})"], rows, note)
 
 
+def rated_count(root: Path, run_name: str) -> int:
+    return len(rated_image_ids(root / "ratings.jsonl", run_name, set(read_rating_set(root) or [])))
+
+
 def ratings_table(root: Path, run_name: str) -> Table:
-    summary = summarise_ratings(root / "ratings.jsonl", run_name)
+    allowed = set(read_rating_set(root) or [])
+    summary = summarise_ratings(root / "ratings.jsonl", run_name, allowed)
     rows = [
         [NAMES[v], s["n"], num(s["accuracy"]), num(s["usefulness"]), pct(s["made_up"])]
         for v in VARIANTS
         if (s := summary.get(v))
     ]
-    wanted = len(read_rating_set(root) or [])
-    note = f"Ratings are unblinded here only. The rating set holds {wanted} images; 1 is worst, 5 is best."
+    rated = rated_count(root, run_name)
+    note = (
+        f"Based only on the {rated} images that were rated, out of {len(allowed)} in the rating "
+        "set; images not rated are left out. Ratings are unblinded here only. "
+        "1 is worst, 5 is best."
+    )
     if not rows:
         note = "No ratings yet. Rate at /rate. " + note
     return Table(
-        "Human ratings (unblinded)",
+        f"Human ratings (blind, {rated} images rated; unblinded here)",
         ["Variant", "Ratings", "Accuracy", "Usefulness", "Made-up info"],
         rows,
         note,
@@ -208,7 +217,7 @@ def build_report(
             f"Labelled images: {len(images)}. Finished by all three variants: {len(done)}; "
             f"still to run: {len(images) - len(done)}.",
             f"Headline numbers: the {len(content)} finished images judged by content, and the "
-            f"blind ratings. The other {len(settled)} are settled by the link rule and shown apart.",
+            f"blind ratings ({rated_count(root, run.name)} images rated). The other {len(settled)} are settled by the link rule and shown apart.",
             "Latency is wall time per image, including any waiting between retries.",
         ]
     )
