@@ -65,8 +65,8 @@ ROLE_TEXT = {
     Role.DECORATIVE: "The text is empty.",
 }
 ADD_TO_CAPTION = (
-    "The text must not be empty. If a caption, heading or nearby text already names the "
-    "subject, do not repeat it: describe what the picture shows that the text does not say."
+    "The text must not be empty. Name the subject briefly, then add what the caption "
+    "doesn't say."
 )
 
 TASKS = {

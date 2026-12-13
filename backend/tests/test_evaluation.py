@@ -352,11 +352,11 @@ def test_split_is_half_of_each_label_repeatable_and_kept(tmp_path):
     assert split.freeze_split(tmp_path, {}, "Roshni") == sides
 
 
-def test_comparison_covers_all_four_on_each_side(eval_setup):
+def test_comparison_covers_every_variant_on_each_side(eval_setup):
     images = images_of(eval_setup)
     run_path = eval_setup.root / "runs" / "r"
     for image in images:
-        for variant in ("A", "B", "C", "C2"):
+        for variant in ("A", "B", "C", "C2", "C3"):
             status = "needs_review" if variant == "C" else "ok"
             ResultStore(run_path).save(variants.Result(variant, image.id, image.label, "alt", status))
     ids = [i.id for i in images]
@@ -365,7 +365,7 @@ def test_comparison_covers_all_four_on_each_side(eval_setup):
 
     everything = next(t for t in report.tables if t.title == "DEV, all images")
     assert [row[1:] for row in everything.rows] == [
-        [3, "100.0%", 0], [3, "100.0%", 0], [3, "0.0%", 3], [3, "100.0%", 0]
+        [3, "100.0%", 0], [3, "100.0%", 0], [3, "0.0%", 3], [3, "100.0%", 0], [3, "100.0%", 0]
     ]  # fmt: skip
 
 

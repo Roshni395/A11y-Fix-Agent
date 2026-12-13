@@ -3,8 +3,8 @@
 A: the image alone. B: the image and the saved page context, one call. C: the agent's
 own graph (classify, draft, guardrails, up to three attempts), run offline.
 
-C2 is C after the caption, name and length fixes. It is stored under its own name, so C's
-earlier results stay to compare with.
+C2 is C after the caption, name and length fixes, and C3 is C2 with a reworded caption
+instruction. Each is stored under its own name, so earlier results stay to compare with.
 """
 
 from dataclasses import dataclass, replace
@@ -24,7 +24,7 @@ TASK = (
     "on its page, then write alt. For a decorative image alt is an empty string."
 )
 ANSWERED = ("ok", Status.VERIFIED.value)
-PIPELINES = ("C", "C2")
+PIPELINES = ("C", "C2", "C3")
 
 
 class EvalAnswer(Strict):

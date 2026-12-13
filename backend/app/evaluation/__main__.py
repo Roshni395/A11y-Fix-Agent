@@ -10,7 +10,7 @@ be run again after the daily quota resets. report prints every table and writes
 data/eval/report.md.
 
 compare saves the dev and test split (once) and prints role accuracy and unanswered
-counts for A, B, C and C2 on each. To make C2: run --variants C2.
+counts for A, B, C, C2 and C3 on each. To make C3: run --variants C3.
 
 after-recheck is for when the re-check pass is finished: it gives your labels the pass's
 new ones, makes the rating set again from the labels, then runs everything (as run does,
@@ -104,7 +104,7 @@ def main() -> None:
         except RatingError as error:
             print(f"Rating set kept as it is: {error}")
 
-    variants = tuple(re.findall(r"C2|[ABC]", args.variants.upper()))
+    variants = tuple(re.findall(r"C[23]|[ABC]", args.variants.upper()))
     try:
         inner = build_provider(settings, TEMPERATURE)
     except LLMNotConfigured as error:

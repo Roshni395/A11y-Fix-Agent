@@ -196,8 +196,8 @@ def read_manifest(run: Path) -> dict[str, dict]:
 
 
 def build_comparison(images: list[EvalImage], run: Path, sides: dict[str, list[str]]) -> Report:
-    """A, B, C and C2 on each side of the split, over the images all four have finished."""
-    names = {**NAMES, "C2": "C2 fixed pipeline"}
+    """Every variant on each side of the split, over the images all of them have finished."""
+    names = {**NAMES, "C2": "C2 fixed pipeline", "C3": "C3 caption wording"}
     store = ResultStore(run)
     results = {variant: store.all(variant) for variant in names}
     report = Report(lines=["Role accuracy counts an unanswered image as wrong."])
@@ -205,7 +205,7 @@ def build_comparison(images: list[EvalImage], run: Path, sides: dict[str, list[s
         wanted = set(sides[side])
         here = [i for i in images if i.id in wanted]
         done = [i for i in here if all(i.id in results[v] for v in names)]
-        report.lines.append(f"{side}: {len(done)} of {len(here)} images finished by all four.")
+        report.lines.append(f"{side}: {len(done)} of {len(here)} images finished by all {len(names)}.")
         for title, chosen in (
             ("judged by content", [i for i in done if i.links.decided_role is None]),
             ("all images", done),
