@@ -16,6 +16,42 @@ alt text, so it has no recorded reasoning.
 
 Finished by all three: 201 of 201; judged by content: 128.
 
+## Before and after the fixes (C and C2)
+
+Changes in C2: the draft step keeps the role classify chose (where the link forces the role, a
+different answer is sent back); page title, main heading, caption and the image's own link count
+as the image's own names; a text over 125 characters is sent back once to be shortened. C2 ran on
+all 201 images. Its classify calls are replayed from C's cache, so both start from the same roles.
+
+| Split | Images | A | B | C (before) | C2 (after) | Unanswered C → C2 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Test**, judged by content | 65 | 69.2% | 73.8% | 63.1% | 73.8% | 6 → 2 |
+| Test, all images | 100 | 52.0% | 80.0% | 75.0% | 83.0% | 7 → 2 |
+| Dev, judged by content | 63 | 57.1% | 60.3% | 50.8% | 54.0% | 7 → 4 |
+| Dev, all images | 101 | 40.6% | 65.3% | 66.3% | 70.3% | 9 → 4 |
+
+Role accuracy counts an unanswered image as wrong. Read these with care:
+
+- **Test is not unseen.** The bugs were found by looking at all 201 images, before the split.
+  The sections below this one were written then and name images from both halves.
+- **The halves are small.** One image is about 1.5 points, and every variant scores about 10
+  points higher or more on test than on dev. The dev gain is 2 images net.
+- **C2 does not beat B on images judged by content:** level on test, behind on dev.
+- **Main heading has no effect here.** The saved gold pages do not include it; only live scans do.
+
+### Dev only: what changed
+
+- Wrong "decorative" on images judged by content went from 12 to 8. Four captioned Wikipedia
+  photos now get a text that adds to the caption. The other 8 were already decorative at the
+  classify step, which did not change.
+- **A cost of keeping the role:** three chickenpox thumbnails on nhs.uk, labelled decorative, are
+  now informative. Before, the draft step was correcting the classify step there.
+- **Texts without their subject:** told not to repeat the caption, some drafts no longer say what
+  is pictured ("Walking near the water among mangrove pneumatophores...").
+- Unanswered: nearby-text holds went from 8 to 3. One image still fails on length: the shortened
+  answer was rejected for another reason, and the last attempt was 238 characters.
+- One of the images that moved from wrong to right was a Gemini 504 error in the C run, not a fix.
+
 ## a. Rated images (21 images, 21 ratings)
 
 | Variant | Ratings | Empty: decorative | Empty: other | Non-empty | Accuracy (all) | Accuracy (non-empty) | Accuracy (decorative) | Usefulness (all) | Usefulness (non-empty) | Made-up (non-empty) |
