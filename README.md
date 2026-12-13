@@ -207,11 +207,22 @@ Open http://localhost:5173. Scan a URL, start a fix job, then review each fix. S
 
 The pages read `GET /scans` and `GET /eval/summary`, and a job's live `statuses` counts.
 
+**Accessibility score.** The scan page's ring is this project's own measure, not a WCAG
+level: passed rules ÷ (passed rules + failed rules weighted critical 4, serious 3,
+moderate 2, minor 1), rounded down. 90 and up is "Good", 70 and up "Needs work".
+
+**Review keys.** With a fix card focused: `A` approve, `E` edit, `R` reject.
+
+**Themes.** Light and dark, following the system until the header button is used. All
+colours are tokens in `frontend/src/index.css`; animations stop when the system asks for
+reduced motion.
+
 **Accessibility.** The dashboard aims at WCAG 2.2 AA. `npm test` in `frontend/` runs axe on
-every page in jsdom, which cannot judge contrast or target size.
-`backend/tests/test_dashboard_a11y.py` (part of `pytest`) builds the app and checks those,
-and reflow at 320px, in a real browser; it is skipped without npm and `node_modules`.
-Automated checks do not cover everything, such as how a screen reader reads each page.
+every page in jsdom, and checks the contrast of every colour token pair in both themes.
+`backend/tests/test_dashboard_a11y.py` (part of `pytest`) builds the app and runs axe with
+contrast and target size, and checks reflow at 320px, in a real browser, in both themes; it
+is skipped without npm and `node_modules`. Automated checks do not cover everything, such
+as how a screen reader reads each page.
 
 Type check: `npx tsc -b` in `frontend/`.
 

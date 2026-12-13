@@ -14,7 +14,7 @@ export default function MaxElementsInput({ value, onChange }: { value: string; o
         value={value}
         placeholder="all"
         onChange={(event) => onChange(event.target.value)}
-        className="input w-24"
+        className="input glow w-24"
       />
     </div>
   );

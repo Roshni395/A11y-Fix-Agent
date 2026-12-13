@@ -59,3 +59,11 @@ export function reviewTally(fixes: Fix[]) {
   for (const fix of fixes.filter(canReview)) tally[fix.review_decision] += 1;
   return tally;
 }
+
+/** What the fix writes to the element, with the reviewer's own text if they gave one. */
+export function attributesFor(fix: Fix): Record<string, string> | null {
+  const attributes = fix.proposed_attributes;
+  if (!attributes || fix.edited_text === null || fix.review_decision !== "edited") return attributes;
+  const name = Object.keys(attributes).find((key) => key !== "aria-hidden") ?? "alt";
+  return { [name]: fix.edited_text };
+}

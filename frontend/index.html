@@ -6,6 +6,14 @@
     <meta name="description" content="Scan a page for accessibility violations, fix them with AI and review each fix." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>A11y Fix Agent</title>
+    <script>
+      // Before the first paint, so a dark page never flashes light.
+      try {
+        const saved = localStorage.getItem("theme");
+        if (saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches)
+          document.documentElement.classList.add("dark");
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

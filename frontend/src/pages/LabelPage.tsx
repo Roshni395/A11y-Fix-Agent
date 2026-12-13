@@ -1,3 +1,4 @@
+import { Tags } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   assetUrl,
@@ -32,7 +33,7 @@ const answer = (value: boolean | undefined) => (value === undefined ? "unknown" 
 /** The server may send no link facts (an older server) or only some of them. */
 function LinkFacts({ links }: { links?: Partial<GoldLinks> | null }) {
   if (!links) {
-    return <span className="italic text-slate-600">Not available: the server sent no link facts.</span>;
+    return <span className="italic text-muted">Not available: the server sent no link facts.</span>;
   }
   const rule = links.decided_role
     ? links.decided_role
@@ -56,16 +57,16 @@ function LinkFacts({ links }: { links?: Partial<GoldLinks> | null }) {
 /** The card is its own component so that the boundary around it catches errors in its content. */
 function CandidateCard({ candidate }: { candidate: GoldCandidate }) {
   return (
-  <article className="card space-y-4">
+  <article className="card edge space-y-4 border-l-teal">
     <div className="flex flex-wrap items-start gap-6">
       {candidate.screenshot_url && (
         <figure className="space-y-1">
           <img
             src={assetUrl(candidate.screenshot_url)}
             alt="The image as shown on the page"
-            className="max-h-80 max-w-full rounded-lg border border-slate-200"
+            className="max-h-80 max-w-full rounded-xl border border-line"
           />
-          <figcaption className="text-xs text-slate-600">
+          <figcaption className="text-xs text-muted">
             On the page ({candidate.width}×{candidate.height}px)
           </figcaption>
         </figure>
@@ -74,9 +75,9 @@ function CandidateCard({ candidate }: { candidate: GoldCandidate }) {
         <img
           src={assetUrl(candidate.image_url)}
           alt="The image file"
-          className="checkerboard max-h-80 max-w-full rounded-lg border border-slate-200"
+          className="checkerboard max-h-80 max-w-full rounded-xl border border-line"
         />
-        <figcaption className="text-xs text-slate-600">Image file</figcaption>
+        <figcaption className="text-xs text-muted">Image file</figcaption>
       </figure>
     </div>
 
@@ -84,9 +85,9 @@ function CandidateCard({ candidate }: { candidate: GoldCandidate }) {
       <dt className="font-medium">Site's alt (reference only)</dt>
       <dd>
         {candidate.alt_kind === "missing" && (
-          <span className="italic text-slate-600">none (no alt attribute)</span>
+          <span className="italic text-muted">none (no alt attribute)</span>
         )}
-        {candidate.alt_kind === "empty" && <span className="italic text-slate-600">empty (alt="")</span>}
+        {candidate.alt_kind === "empty" && <span className="italic text-muted">empty (alt="")</span>}
         {candidate.alt_kind === "text" && <q>{candidate.alt}</q>}
       </dd>
       <dt className="font-medium">Page</dt>
@@ -108,7 +109,7 @@ function CandidateCard({ candidate }: { candidate: GoldCandidate }) {
     </dl>
     <details className="text-sm">
       <summary className="inline-block py-1">HTML</summary>
-      <pre className="mt-2 whitespace-pre-wrap break-all rounded-lg bg-slate-100 p-3 text-xs">
+      <pre className="mt-2 whitespace-pre-wrap break-all rounded-xl bg-subtle p-3 text-xs">
         {candidate.context.outer_html}
         {candidate.context.parent_interactive && `\n\nInside:\n${candidate.context.parent_interactive}`}
       </pre>
@@ -186,10 +187,10 @@ export default function LabelPage() {
   if (!labeller) {
     return (
       <div className="mx-auto max-w-xl space-y-6">
-        <PageHeader title="Label images">
+        <PageHeader title="Label images" icon={Tags}>
           Each image is labelled by its role. Two people label the same images separately, so use your own name.
         </PageHeader>
-        <form onSubmit={start} className="card space-y-3">
+        <form onSubmit={start} className="card edge space-y-3 border-l-primary">
           <label className="block text-sm font-semibold" htmlFor="labeller">
             Your name
           </label>
@@ -201,7 +202,7 @@ export default function LabelPage() {
               maxLength={40}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
-              className="input min-w-0 flex-1"
+              className="input glow min-w-0 flex-1"
             />
             <button type="submit" disabled={!draft.trim()} className="btn btn-primary">
               Start
@@ -214,7 +215,7 @@ export default function LabelPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Label images">
+      <PageHeader title="Label images" icon={Tags}>
         <p>
           {labeller} · {state ? `${state.done} of ${state.total} done` : "Loading…"} ·{" "}
           <button type="button" className="link min-h-6" onClick={() => setLabeller("")}>
@@ -245,7 +246,7 @@ export default function LabelPage() {
             <kbd className="kbd">Z</kbd>undo
           </button>
         </div>
-        <label className="flex min-h-6 items-center gap-2 text-sm text-slate-600">
+        <label className="flex min-h-6 items-center gap-2 text-sm text-muted">
           <input
             type="checkbox"
             checked={shortcuts}

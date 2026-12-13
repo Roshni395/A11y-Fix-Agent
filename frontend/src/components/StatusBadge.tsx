@@ -1,6 +1,12 @@
 import type { Status } from "../api";
-import { STATUS_STYLE } from "../lib/status";
+import { STATUS } from "../lib/status";
 
 export default function StatusBadge({ status }: { status: Status }) {
-  return <span className={`badge ${STATUS_STYLE[status]}`}>{status.replace("_", " ")}</span>;
+  const { icon: Icon, badge } = STATUS[status];
+  return (
+    <span className={`badge ${badge}`}>
+      <Icon aria-hidden="true" className="size-3.5" />
+      {status.replace("_", " ")}
+    </span>
+  );
 }

@@ -1,8 +1,8 @@
+import { ChartColumn } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getEvalSummary, type EvalSummary, type EvalVariant } from "../api";
 import Bars from "../components/charts/Bars";
 import ChartCard from "../components/charts/ChartCard";
-import { ACCENT, MUTED } from "../components/charts/colors";
 import ErrorMessage from "../components/ErrorMessage";
 import PageHeader from "../components/PageHeader";
 import { EmptyState, Loading } from "../components/States";
@@ -42,7 +42,7 @@ function VariantChart({ title, variants, total, metric, format, domain }: ChartP
     >
       <Bars
         data={run.map((v) => ({ name: v.id, value: v[metric] }))}
-        series={[{ key: "value", name: title, color: ACCENT }]}
+        series={[{ key: "value", name: title, color: "var(--primary)" }]}
         format={format}
         domain={domain}
       />
@@ -57,7 +57,7 @@ function Results({ data }: { data: EvalSummary }) {
   const key: { id: string; name: string }[] = shown?.variants ?? ratings?.variants ?? [];
   return (
     <div className="space-y-6">
-      <p className="text-sm text-slate-600">{key.map((v) => `${v.id}: ${v.name}`).join(" · ")}</p>
+      <p className="text-sm text-muted">{key.map((v) => `${v.id}: ${v.name}`).join(" · ")}</p>
 
       {test && shown ? (
         <section aria-labelledby="test-heading" className="space-y-4">
@@ -83,7 +83,7 @@ function Results({ data }: { data: EvalSummary }) {
             <VariantChart title="Unanswered images" metric="unanswered" format={whole} {...shown} />
             <VariantChart title="Tokens per image" metric="tokens_per_image" format={whole} {...shown} />
           </div>
-          <p className="text-sm text-slate-600">An unanswered image counts as wrong in role accuracy.</p>
+          <p className="text-sm text-muted">An unanswered image counts as wrong in role accuracy.</p>
         </section>
       ) : (
         <EmptyState title="No test results yet">
@@ -109,8 +109,8 @@ function Results({ data }: { data: EvalSummary }) {
           <Bars
             data={ratings.variants.map((v) => ({ name: v.id, accuracy: v.accuracy, usefulness: v.usefulness }))}
             series={[
-              { key: "accuracy", name: "Accuracy", color: ACCENT },
-              { key: "usefulness", name: "Usefulness", color: MUTED },
+              { key: "accuracy", name: "Accuracy", color: "var(--primary)" },
+              { key: "usefulness", name: "Usefulness", color: "var(--teal)" },
             ]}
             format={two}
             domain={[0, 5]}
@@ -133,7 +133,7 @@ export default function EvaluationPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Evaluation">
+      <PageHeader title="Evaluation" icon={ChartColumn}>
         Ways of writing alt text, compared.
         {data && ` Scored against ${data.labeller}'s labels. Model: ${data.model}.`}
       </PageHeader>

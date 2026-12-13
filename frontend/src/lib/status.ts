@@ -1,10 +1,11 @@
+import { Ban, CircleCheck, CircleDashed, CircleX, Eye, Globe, type LucideIcon } from "lucide-react";
 import type { Status } from "../api";
 
-export const STATUS_STYLE: Record<Status, string> = {
-  verified: "bg-green-100 text-green-800",
-  needs_review: "bg-amber-100 text-amber-900",
-  failed: "bg-red-100 text-red-800",
-  third_party: "bg-purple-100 text-purple-800",
-  not_supported: "bg-slate-100 text-slate-700",
-  not_attempted: "bg-slate-100 text-slate-700",
+export const STATUS: Record<Status, { icon: LucideIcon; badge: string; edge: string }> = {
+  verified: { icon: CircleCheck, badge: "bg-good-soft text-good-ink", edge: "border-l-good" },
+  needs_review: { icon: Eye, badge: "bg-moderate-soft text-moderate-ink", edge: "border-l-moderate" },
+  failed: { icon: CircleX, badge: "bg-critical-soft text-critical-ink", edge: "border-l-critical" },
+  third_party: { icon: Globe, badge: "bg-primary-soft text-accent-text", edge: "border-l-primary" },
+  not_supported: { icon: Ban, badge: "bg-subtle text-muted", edge: "border-l-field" },
+  not_attempted: { icon: CircleDashed, badge: "bg-subtle text-muted", edge: "border-l-field" },
 };

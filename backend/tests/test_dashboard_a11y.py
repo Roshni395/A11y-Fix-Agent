@@ -1,4 +1,5 @@
-"""The built dashboard in a real browser: axe with contrast and target size, and reflow.
+"""The built dashboard in a real browser, light and dark: axe with contrast and target size,
+and reflow.
 
 jsdom has no layout, so these cannot be checked by the frontend tests. The API is faked
 from the same answers those tests use. Skipped when npm or node_modules is missing.
@@ -97,35 +98,50 @@ def answer(route):
         route.fulfill(status=404, json={"error": {"code": "not_found", "message": "Not found"}}, headers=cors)
 
 
+def open_context(browser, width, theme, motion="reduce"):
+    # Reduced motion also means axe never measures text half way through a fade.
+    context = browser.new_context(
+        viewport={"width": width, "height": 900}, color_scheme=theme, reduced_motion=motion
+    )
+    context.route(f"{API}/**", answer)
+    return context
+
+
+def axe_violations(page):
+    page.add_script_tag(path=str(AXE))
+    # The colour samples show the scanned page's own colours, which may well fail.
+    return page.evaluate(
+        """tags => axe.run({ exclude: [['[data-sample]']] }, { runOnly: tags })
+               .then(r => r.violations.map(v => v.id + ': ' + v.nodes.map(n => n.target.join(' ')).join(', ')))""",
+        TAGS,
+    )
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
 @pytest.mark.parametrize("width", [1280, 320])
 @pytest.mark.parametrize("name, path, ready, named", PAGES, ids=[p[0] for p in PAGES])
-def test_page_passes_axe_and_reflows(dashboard, browser, name, path, ready, named, width):
-    context = browser.new_context(viewport={"width": width, "height": 900})
+def test_page_passes_axe_and_reflows(dashboard, browser, name, path, ready, named, width, theme):
+    context = open_context(browser, width, theme)
     try:
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
-        page.route(f"{API}/**", answer)
         page.goto(dashboard + path)
         if named:
             page.get_by_label("Your name").fill("Asha")
             page.get_by_role("button", name="Start").click()
         page.get_by_text(ready).first.wait_for()
 
-        page.add_script_tag(path=str(AXE))
-        # The colour samples show the scanned page's own colours, which may well fail.
-        found = page.evaluate(
-            """tags => axe.run({ exclude: [['[data-sample]']] }, { runOnly: tags })
-                   .then(r => r.violations.map(v => v.id + ': ' + v.nodes.map(n => n.target.join(' ')).join(', ')))""",
-            TAGS,
-        )
+        assert page.evaluate("document.documentElement.classList.contains('dark')") == (theme == "dark")
+        found = axe_violations(page)
         overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         if folder := os.environ.get("DASHBOARD_SCREENSHOTS"):
-            page.screenshot(path=str(Path(folder) / f"{name}-{width}.png"), full_page=True)
+            page.screenshot(path=str(Path(folder) / f"{name}-{width}-{theme}.png"), full_page=True)
 
         assert errors == []
         assert found == []
         assert overflow <= 0, "the page scrolls sideways"
+        assert page.evaluate("document.getAnimations().length") == 0, "something is still moving"
 
         # Every stop in the tab order shows where the focus is.
         for _ in range(12):
@@ -135,5 +151,55 @@ def test_page_passes_axe_and_reflows(dashboard, browser, name, path, ready, name
                 " : getComputedStyle(document.activeElement).outlineStyle"
             )
             assert outline != "none", page.evaluate("document.activeElement.outerHTML.slice(0, 200)")
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_opened_parts_and_hover_states_keep_contrast(dashboard, browser, theme):
+    """What a first look does not show: a filter, an open section, an editor, a toast."""
+    context = open_context(browser, 1280, theme)
+    try:
+        page = context.new_page()
+        page.goto(dashboard + "/scan/1")
+        page.get_by_role("button", name="heading-order").click()
+        page.get_by_role("button", name="Clear filter").hover()
+        assert axe_violations(page) == []
+
+        page.goto(dashboard + "/scan/1/review")
+        card = page.get_by_role("article").first
+        card.get_by_role("button", name="Reasoning").click()
+        card.get_by_role("button", name="After").click()
+        card.focus()
+        page.keyboard.press("a")  # the fake API has no such route: an error and a toast
+        page.get_by_role("alert").wait_for()
+        card.get_by_role("button", name="Edit").click()
+        page.get_by_role("button", name="Save and re-verify").hover()
+        assert axe_violations(page) == []
+    finally:
+        context.close()
+
+
+def test_with_motion_allowed_the_scan_page_settles_and_passes(dashboard, browser):
+    context = open_context(browser, 1280, "light", motion="no-preference")
+    try:
+        page = context.new_page()
+        page.goto(dashboard + "/scan/1")
+        page.get_by_role("img", name="Accessibility score").get_by_text("70").wait_for()
+        page.wait_for_timeout(2000)
+        assert axe_violations(page) == []
+    finally:
+        context.close()
+
+
+def test_the_chosen_theme_outlasts_a_reload(dashboard, browser):
+    context = open_context(browser, 1280, "light")
+    try:
+        page = context.new_page()
+        page.goto(dashboard + "/")
+        page.get_by_role("button", name="Dark mode").click()
+        page.reload()
+        page.get_by_role("button", name="Dark mode").wait_for()
+        assert page.evaluate("document.documentElement.classList.contains('dark')")
     finally:
         context.close()

@@ -1,3 +1,4 @@
+import { Star } from "lucide-react";
 import { useCallback, useState } from "react";
 import { assetUrl, getNextRating, type RateItem, type RateState, sendRatings } from "../api";
 import ErrorMessage from "../components/ErrorMessage";
@@ -27,7 +28,7 @@ function Scale({ name, label, value, onChange }: { name: string; label: string; 
       {[1, 2, 3, 4, 5].map((n) => (
         <label
           key={n}
-          className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 has-checked:border-indigo-700 has-checked:bg-indigo-50"
+          className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-line px-2.5 has-checked:border-accent-text has-checked:bg-primary-soft"
         >
           <input type="radio" name={name} aria-label={`${label} ${n}`} checked={value === n} onChange={() => onChange(n)} />
           <span aria-hidden="true">{n}</span>
@@ -57,9 +58,9 @@ function Form({ item, busy, onSubmit }: { item: RateItem; busy: boolean; onSubmi
   return (
     <form onSubmit={submit} className="space-y-4">
       {item.texts.map(({ slot, text }, index) => (
-        <section key={slot} aria-label={`Text ${index + 1}`} className="card space-y-3">
-          <h2 className="text-sm font-semibold text-slate-600">Text {index + 1}</h2>
-          {text ? <p className="text-base">{text}</p> : <p className="italic text-slate-600">(no alt text)</p>}
+        <section key={slot} aria-label={`Text ${index + 1}`} className="card edge space-y-3 border-l-primary">
+          <h2 className="text-sm font-semibold text-muted">Text {index + 1}</h2>
+          {text ? <p className="text-base">{text}</p> : <p className="italic text-muted">(no alt text)</p>}
           <Scale name={`acc-${slot}`} label="Accuracy" value={marks[slot]?.accuracy ?? 0} onChange={(v) => set(slot, { accuracy: v })} />
           <Scale name={`use-${slot}`} label="Usefulness" value={marks[slot]?.usefulness ?? 0} onChange={(v) => set(slot, { usefulness: v })} />
           <label className="flex min-h-6 items-center gap-2 text-sm">
@@ -106,16 +107,16 @@ export default function RatePage() {
   if (!rater) {
     return (
       <div className="mx-auto max-w-xl space-y-6">
-        <PageHeader title="Rate alt texts">
+        <PageHeader title="Rate alt texts" icon={Star}>
           Each image comes with three texts in a random order. Rate each for accuracy and usefulness, from 1 (worst) to 5
           (best).
         </PageHeader>
-        <form onSubmit={start} className="card space-y-3">
+        <form onSubmit={start} className="card edge space-y-3 border-l-primary">
           <label className="block text-sm font-semibold" htmlFor="rater">
             Your name
           </label>
           <div className="flex flex-wrap gap-2">
-            <input id="rater" type="text" autoComplete="name" maxLength={40} value={draft} onChange={(e) => setDraft(e.target.value)} className="input min-w-0 flex-1" />
+            <input id="rater" type="text" autoComplete="name" maxLength={40} value={draft} onChange={(e) => setDraft(e.target.value)} className="input glow min-w-0 flex-1" />
             <button type="submit" disabled={!draft.trim()} className="btn btn-primary">
               Start
             </button>
@@ -129,7 +130,7 @@ export default function RatePage() {
   const item = state?.item ?? null;
   return (
     <div className="space-y-6">
-      <PageHeader title="Rate alt texts">
+      <PageHeader title="Rate alt texts" icon={Star}>
         <p>
           {rater} · {state ? `${state.done} of ${state.total} done` : "Loading…"} ·{" "}
           <button type="button" className="link min-h-6" onClick={() => { setRater(""); setState(null); }}>
@@ -146,10 +147,10 @@ export default function RatePage() {
       )}
       {item && (
         <>
-          <article className="card space-y-4">
+          <article className="card edge space-y-4 border-l-teal">
             <div className="flex flex-wrap items-start gap-6">
-              <img src={assetUrl(item.screenshot_url)} alt="The image as shown on the page" className="max-h-72 max-w-full rounded-lg border border-slate-200" onError={(e) => (e.currentTarget.hidden = true)} />
-              <img src={assetUrl(item.image_url)} alt="The image file" className="checkerboard max-h-72 max-w-full rounded-lg border border-slate-200" />
+              <img src={assetUrl(item.screenshot_url)} alt="The image as shown on the page" className="max-h-72 max-w-full rounded-xl border border-line" onError={(e) => (e.currentTarget.hidden = true)} />
+              <img src={assetUrl(item.image_url)} alt="The image file" className="checkerboard max-h-72 max-w-full rounded-xl border border-line" />
             </div>
             <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr] sm:gap-y-2">
               <dt className="font-medium">Page</dt>

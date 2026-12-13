@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ClipboardCheck } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { getFixes, getLatestJob, type Fix, type FixSummary } from "../api";
 import ErrorMessage from "../components/ErrorMessage";
@@ -22,7 +23,7 @@ export default function ReviewPage() {
 
   const sorted = useMemo(() => sortFixes(fixes ?? []), [fixes]);
   const header = (
-    <PageHeader title={`Review fixes for scan ${scanId}`}>
+    <PageHeader title={`Review fixes for scan ${scanId}`} icon={ClipboardCheck}>
       <Link to={`/scan/${scanId}`} className="link inline-block py-1">
         Back to the scan results
       </Link>
@@ -68,6 +69,10 @@ export default function ReviewPage() {
           </button>
         ))}
       </div>
+      <p className="text-sm text-muted">
+        With a fix selected (click it or Tab to it): <kbd className="kbd">A</kbd> approve, <kbd className="kbd">E</kbd> edit,{" "}
+        <kbd className="kbd">R</kbd> reject.
+      </p>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         {filterFixes(sorted, filter).map((fix) => (
           <FixCard key={fix.id} fix={fix} onChange={replace} />

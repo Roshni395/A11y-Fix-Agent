@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { MemoryRouter } from "react-router-dom";
@@ -129,4 +129,44 @@ test("turning keyboard shortcuts off stops the label keys", async () => {
   await userEvent.keyboard("1");
 
   expect(fetched).toHaveBeenCalledTimes(1);
+});
+
+test("the theme button switches to dark and remembers it", async () => {
+  open("/");
+  const toggle = screen.getByRole("button", { name: "Dark mode" });
+  expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+  await userEvent.click(toggle);
+
+  expect(document.documentElement).toHaveClass("dark");
+  expect(localStorage.getItem("theme")).toBe("dark");
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await userEvent.click(toggle);
+  expect(document.documentElement).not.toHaveClass("dark");
+  expect(localStorage.getItem("theme")).toBe("light");
+});
+
+test("a rule or severity button filters the scan's list", async () => {
+  open("/scan/1");
+  const rules = within(await screen.findByRole("group", { name: "Filter by rule" }));
+  const listed = () => screen.queryAllByRole("link", { name: /opens in a new tab/ }).length;
+  expect(listed()).toBe(4);
+
+  await userEvent.click(rules.getByRole("button", { name: "heading-order" }));
+  expect(listed()).toBe(1);
+  expect(screen.getByText(/Showing 1 of 4 rules/)).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole("button", { name: "Clear filter" }));
+  expect(listed()).toBe(4);
+
+  const severities = within(screen.getByRole("group", { name: "Filter by severity" }));
+  await userEvent.click(severities.getByRole("button", { name: /critical/i }));
+  expect(listed()).toBe(1);
+});
+
+test("a filtered scan has no axe violations", async () => {
+  open("/scan/1");
+  await userEvent.click(await screen.findByRole("button", { name: "heading-order" }));
+
+  expect(await violations()).toEqual([]);
 });

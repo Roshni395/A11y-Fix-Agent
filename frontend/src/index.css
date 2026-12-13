@@ -1,22 +1,132 @@
 @import "tailwindcss";
 
-/* Light only; one accent (indigo) over slate neutrals. */
-@theme {
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px -12px rgb(15 23 42 / 0.12);
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Every colour the app uses. src/theme.test.ts checks the contrast of each pair, in both
+ * themes, so change a value here and run the tests. */
+:root {
+  color-scheme: light;
+  --page: #f6f6fd;
+  --card: #ffffff;
+  --subtle: #eeeffa;
+  --ink: #15132e;
+  --muted: #4b4a6b;
+  --line: #dddef1;
+  --field: #6e6d91;
+  --primary: #4f35c9;
+  --primary-hover: #3f28a8;
+  --on-primary: #ffffff;
+  --accent-text: #4527b0;
+  --primary-soft: #ece9fe;
+  --teal: #0f766e;
+  --teal-soft: #d3f8ef;
+  --teal-ink: #115e59;
+  --critical: #b91c1c;
+  --critical-soft: #fee2e2;
+  --critical-ink: #991b1b;
+  --serious: #ea580c;
+  --serious-soft: #ffedd5;
+  --serious-ink: #9a3412;
+  --moderate: #a16207;
+  --moderate-soft: #fef3c7;
+  --moderate-ink: #7c4a06;
+  --minor: #2563eb;
+  --minor-soft: #dbeafe;
+  --minor-ink: #1e40af;
+  --good: #15803d;
+  --good-soft: #dcfce7;
+  --good-ink: #166534;
+  --hero-from: #e8e6ff;
+  --hero-via: #f4e9ff;
+  --hero-to: #dcf7f1;
+  --word-from: #4338ca;
+  --word-via: #7e22ce;
+  --word-to: #0d6b64;
+}
+
+.dark {
+  color-scheme: dark;
+  --page: #0d0c1d;
+  --card: #17162e;
+  --subtle: #221f42;
+  --ink: #eeedfc;
+  --muted: #bab8d9;
+  --line: #34315e;
+  --field: #8a87b4;
+  --primary: #7052e3;
+  --primary-hover: #5f41d2;
+  --on-primary: #ffffff;
+  --accent-text: #bcadff;
+  --primary-soft: #2c2462;
+  --teal: #2dd4bf;
+  --teal-soft: #0f3b39;
+  --teal-ink: #8af2e2;
+  --critical: #f87171;
+  --critical-soft: #47161e;
+  --critical-ink: #fecaca;
+  --serious: #fb923c;
+  --serious-soft: #442111;
+  --serious-ink: #fed7aa;
+  --moderate: #fbbf24;
+  --moderate-soft: #3f2f09;
+  --moderate-ink: #fde68a;
+  --minor: #60a5fa;
+  --minor-soft: #142b54;
+  --minor-ink: #bfdbfe;
+  --good: #4ade80;
+  --good-soft: #0f3a22;
+  --good-ink: #bbf7d0;
+  --hero-from: #221d55;
+  --hero-via: #2d1a52;
+  --hero-to: #0d3239;
+  --word-from: #a5b4fc;
+  --word-via: #d8b4fe;
+  --word-to: #5eead4;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-card: var(--card);
+  --color-subtle: var(--subtle);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-field: var(--field);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-accent-text: var(--accent-text);
+  --color-primary-soft: var(--primary-soft);
+  --color-teal: var(--teal);
+  --color-teal-soft: var(--teal-soft);
+  --color-teal-ink: var(--teal-ink);
+  --color-critical: var(--critical);
+  --color-critical-soft: var(--critical-soft);
+  --color-critical-ink: var(--critical-ink);
+  --color-serious: var(--serious);
+  --color-serious-soft: var(--serious-soft);
+  --color-serious-ink: var(--serious-ink);
+  --color-moderate: var(--moderate);
+  --color-moderate-soft: var(--moderate-soft);
+  --color-moderate-ink: var(--moderate-ink);
+  --color-minor: var(--minor);
+  --color-minor-soft: var(--minor-soft);
+  --color-minor-ink: var(--minor-ink);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-good-ink: var(--good-ink);
+  --shadow-card: 0 1px 2px rgb(20 16 60 / 0.07), 0 10px 28px -14px rgb(40 30 110 / 0.25);
+  --shadow-lift: 0 2px 4px rgb(20 16 60 / 0.08), 0 22px 40px -18px rgb(60 40 160 / 0.4);
 }
 
 @layer base {
-  :root {
-    color-scheme: light;
-  }
   body {
-    @apply bg-slate-50 text-slate-900 antialiased;
+    @apply bg-page text-ink antialiased;
   }
   /* One visible focus ring for everything that can be focused. */
   :focus-visible {
-    @apply outline-2 outline-offset-2 outline-indigo-700;
+    @apply outline-2 outline-offset-2 outline-accent-text;
   }
-  /* The main region takes focus after navigation; it needs no ring of its own. */
   main:focus {
     outline: none;
   }
@@ -26,43 +136,80 @@
   }
   input[type="radio"],
   input[type="checkbox"] {
-    @apply size-4 accent-indigo-700;
+    @apply size-4 accent-primary;
   }
 }
 
 @layer components {
   .card {
-    @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-card;
+    @apply rounded-2xl border border-line bg-card p-5 shadow-card;
+  }
+  /* A card that answers the pointer. */
+  .lift {
+    @apply transition duration-200 hover:shadow-lift motion-safe:hover:-translate-y-1;
+  }
+  /* The left edge names the kind of card; a label or icon always says it too. */
+  .edge {
+    @apply border-l-4;
   }
   .btn {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-2 text-sm font-semibold no-underline transition-colors disabled:cursor-not-allowed;
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-transparent px-4 py-2 text-sm font-semibold no-underline transition duration-150 disabled:cursor-not-allowed motion-safe:enabled:active:scale-95;
   }
   .btn-primary {
-    @apply bg-indigo-700 text-white hover:bg-indigo-800 disabled:bg-slate-200 disabled:text-slate-600;
+    @apply bg-primary text-on-primary shadow-card hover:bg-primary-hover disabled:bg-subtle disabled:text-muted disabled:shadow-none;
   }
   .btn-secondary {
-    @apply border-slate-300 bg-white text-slate-800 hover:bg-slate-100 disabled:text-slate-500 disabled:hover:bg-white;
+    @apply border-field bg-card text-ink hover:bg-subtle disabled:text-muted disabled:hover:bg-card;
   }
   .btn-danger {
-    @apply border-red-300 bg-white text-red-800 hover:bg-red-50 disabled:text-slate-500;
+    @apply border-critical bg-card text-critical-ink hover:bg-critical-soft disabled:text-muted;
   }
   .btn-sm {
     @apply min-h-9 px-3 py-1.5;
   }
   .input {
-    /* A slate-500 border keeps the field's edge above 3:1. */
-    @apply min-h-10 rounded-lg border border-slate-500 bg-white px-3 py-2 text-sm placeholder:text-slate-500;
+    @apply min-h-10 rounded-xl border border-field bg-card px-3 py-2 text-sm text-ink placeholder:text-muted;
+  }
+  /* Glows while it has the focus, on top of the usual ring. */
+  .glow {
+    @apply transition-shadow focus:shadow-[0_0_0_6px_color-mix(in_srgb,var(--primary)_28%,transparent),0_0_28px_color-mix(in_srgb,var(--primary)_45%,transparent)];
   }
   .link {
-    @apply font-medium text-indigo-700 underline underline-offset-2 hover:text-indigo-900;
+    @apply font-medium text-accent-text underline underline-offset-2 hover:decoration-2;
   }
   .badge {
     @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize;
   }
   .kbd {
-    @apply rounded border border-slate-300 bg-slate-100 px-1.5 font-mono text-xs text-slate-700;
+    @apply rounded border border-current px-1.5 font-mono text-xs font-normal;
+  }
+  .tile {
+    @apply grid size-12 shrink-0 place-items-center rounded-2xl;
   }
   .checkerboard {
-    @apply bg-[repeating-conic-gradient(#e2e8f0_0_25%,#fff_0_50%)] bg-[length:16px_16px];
+    @apply bg-white bg-[repeating-conic-gradient(#e2e8f0_0_25%,#fff_0_50%)] bg-[length:16px_16px];
+  }
+  .hero {
+    background: linear-gradient(135deg, var(--hero-from), var(--hero-via) 50%, var(--hero-to));
+  }
+  .gradient-word {
+    background: linear-gradient(90deg, var(--word-from), var(--word-via), var(--word-to));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .skeleton {
+    @apply rounded-lg bg-subtle motion-safe:animate-pulse;
+  }
+}
+
+/* No movement at all for people who ask for none. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
 }
