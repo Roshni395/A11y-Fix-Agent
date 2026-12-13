@@ -1,1 +1,68 @@
 @import "tailwindcss";
+
+/* Light only; one accent (indigo) over slate neutrals. */
+@theme {
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 8px 24px -12px rgb(15 23 42 / 0.12);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+  }
+  /* One visible focus ring for everything that can be focused. */
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-indigo-700;
+  }
+  /* The main region takes focus after navigation; it needs no ring of its own. */
+  main:focus {
+    outline: none;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  input[type="radio"],
+  input[type="checkbox"] {
+    @apply size-4 accent-indigo-700;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-card;
+  }
+  .btn {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-2 text-sm font-semibold no-underline transition-colors disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply bg-indigo-700 text-white hover:bg-indigo-800 disabled:bg-slate-200 disabled:text-slate-600;
+  }
+  .btn-secondary {
+    @apply border-slate-300 bg-white text-slate-800 hover:bg-slate-100 disabled:text-slate-500 disabled:hover:bg-white;
+  }
+  .btn-danger {
+    @apply border-red-300 bg-white text-red-800 hover:bg-red-50 disabled:text-slate-500;
+  }
+  .btn-sm {
+    @apply min-h-9 px-3 py-1.5;
+  }
+  .input {
+    /* A slate-500 border keeps the field's edge above 3:1. */
+    @apply min-h-10 rounded-lg border border-slate-500 bg-white px-3 py-2 text-sm placeholder:text-slate-500;
+  }
+  .link {
+    @apply font-medium text-indigo-700 underline underline-offset-2 hover:text-indigo-900;
+  }
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize;
+  }
+  .kbd {
+    @apply rounded border border-slate-300 bg-slate-100 px-1.5 font-mono text-xs text-slate-700;
+  }
+  .checkerboard {
+    @apply bg-[repeating-conic-gradient(#e2e8f0_0_25%,#fff_0_50%)] bg-[length:16px_16px];
+  }
+}

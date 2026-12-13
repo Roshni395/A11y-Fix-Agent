@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { assetUrl, getNextRating, type RateItem, type RateState, sendRatings } from "../api";
 import ErrorMessage from "../components/ErrorMessage";
+import PageHeader from "../components/PageHeader";
 
 const NAME_KEY = "rater";
 
@@ -18,15 +19,18 @@ type Mark = { accuracy: number; usefulness: number; made_up: boolean };
 
 function Scale({ name, label, value, onChange }: { name: string; label: string; value: number; onChange: (v: number) => void }) {
   return (
-    <fieldset className="flex items-center gap-3 text-sm">
+    <fieldset className="flex flex-wrap items-center gap-2 text-sm">
       <legend className="sr-only">{label}</legend>
-      <span className="w-24 font-medium" aria-hidden>
+      <span className="w-24 font-medium" aria-hidden="true">
         {label}
       </span>
       {[1, 2, 3, 4, 5].map((n) => (
-        <label key={n} className="flex items-center gap-1">
-          <input type="radio" name={name} checked={value === n} onChange={() => onChange(n)} />
-          <span aria-label={`${label} ${n}`}>{n}</span>
+        <label
+          key={n}
+          className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 has-checked:border-indigo-700 has-checked:bg-indigo-50"
+        >
+          <input type="radio" name={name} aria-label={`${label} ${n}`} checked={value === n} onChange={() => onChange(n)} />
+          <span aria-hidden="true">{n}</span>
         </label>
       ))}
     </fieldset>
@@ -53,18 +57,18 @@ function Form({ item, busy, onSubmit }: { item: RateItem; busy: boolean; onSubmi
   return (
     <form onSubmit={submit} className="space-y-4">
       {item.texts.map(({ slot, text }, index) => (
-        <section key={slot} aria-label={`Text ${index + 1}`} className="space-y-2 rounded border border-slate-200 bg-white p-3">
-          <h2 className="text-sm font-semibold">Text {index + 1}</h2>
+        <section key={slot} aria-label={`Text ${index + 1}`} className="card space-y-3">
+          <h2 className="text-sm font-semibold text-slate-600">Text {index + 1}</h2>
           {text ? <p className="text-base">{text}</p> : <p className="italic text-slate-600">(no alt text)</p>}
           <Scale name={`acc-${slot}`} label="Accuracy" value={marks[slot]?.accuracy ?? 0} onChange={(v) => set(slot, { accuracy: v })} />
           <Scale name={`use-${slot}`} label="Usefulness" value={marks[slot]?.usefulness ?? 0} onChange={(v) => set(slot, { usefulness: v })} />
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex min-h-6 items-center gap-2 text-sm">
             <input type="checkbox" checked={Boolean(marks[slot]?.made_up)} onChange={(e) => set(slot, { made_up: e.target.checked })} />
             Contains made-up info
           </label>
         </section>
       ))}
-      <button type="submit" disabled={!complete || busy} className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50">
+      <button type="submit" disabled={!complete || busy} className="btn btn-primary">
         Save and next
       </button>
     </form>
@@ -101,37 +105,38 @@ export default function RatePage() {
 
   if (!rater) {
     return (
-      <form onSubmit={start} className="space-y-4">
-        <h1 className="text-2xl font-semibold">Rate alt texts</h1>
-        <p className="text-sm text-slate-600">
-          Each image comes with three texts in a random order. Rate each for accuracy and usefulness, from 1 (worst) to 5 (best).
-        </p>
-        <label className="block text-sm font-medium" htmlFor="rater">
-          Your name
-        </label>
-        <div className="flex gap-2">
-          <input id="rater" type="text" maxLength={40} value={draft} onChange={(e) => setDraft(e.target.value)} className="flex-1 rounded border border-slate-300 px-3 py-2" />
-          <button type="submit" disabled={!draft.trim()} className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50">
-            Start
-          </button>
-        </div>
-        {error && <ErrorMessage message={error} />}
-      </form>
+      <div className="mx-auto max-w-xl space-y-6">
+        <PageHeader title="Rate alt texts">
+          Each image comes with three texts in a random order. Rate each for accuracy and usefulness, from 1 (worst) to 5
+          (best).
+        </PageHeader>
+        <form onSubmit={start} className="card space-y-3">
+          <label className="block text-sm font-semibold" htmlFor="rater">
+            Your name
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <input id="rater" type="text" autoComplete="name" maxLength={40} value={draft} onChange={(e) => setDraft(e.target.value)} className="input min-w-0 flex-1" />
+            <button type="submit" disabled={!draft.trim()} className="btn btn-primary">
+              Start
+            </button>
+          </div>
+          {error && <ErrorMessage message={error} />}
+        </form>
+      </div>
     );
   }
 
   const item = state?.item ?? null;
   return (
-    <div className="space-y-4">
-      <div className="flex items-baseline justify-between gap-4">
-        <h1 className="text-2xl font-semibold">Rate alt texts</h1>
-        <p className="text-sm text-slate-600">
+    <div className="space-y-6">
+      <PageHeader title="Rate alt texts">
+        <p>
           {rater} · {state ? `${state.done} of ${state.total} done` : "Loading…"} ·{" "}
-          <button type="button" className="underline" onClick={() => { setRater(""); setState(null); }}>
+          <button type="button" className="link min-h-6" onClick={() => { setRater(""); setState(null); }}>
             Change name
           </button>
         </p>
-      </div>
+      </PageHeader>
       {error && <ErrorMessage message={error} />}
       {state && !item && state.done === state.total && <p>All images are rated. Thank you.</p>}
       {state && !item && state.done < state.total && (
@@ -141,12 +146,12 @@ export default function RatePage() {
       )}
       {item && (
         <>
-          <article className="space-y-3 rounded border border-slate-200 bg-white p-4">
+          <article className="card space-y-4">
             <div className="flex flex-wrap items-start gap-6">
-              <img src={assetUrl(item.screenshot_url)} alt="The image as shown on the page" className="max-h-72 max-w-full border border-slate-200" onError={(e) => (e.currentTarget.hidden = true)} />
-              <img src={assetUrl(item.image_url)} alt="The image file" className="max-h-72 max-w-full border border-slate-200 bg-[repeating-conic-gradient(#e2e8f0_0_25%,#fff_0_50%)] bg-[length:16px_16px]" />
+              <img src={assetUrl(item.screenshot_url)} alt="The image as shown on the page" className="max-h-72 max-w-full rounded-lg border border-slate-200" onError={(e) => (e.currentTarget.hidden = true)} />
+              <img src={assetUrl(item.image_url)} alt="The image file" className="checkerboard max-h-72 max-w-full rounded-lg border border-slate-200" />
             </div>
-            <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
+            <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr] sm:gap-y-2">
               <dt className="font-medium">Page</dt>
               <dd className="break-all">{item.page_url}</dd>
               {CONTEXT_NAMES.filter(([key]) => item.context[key]).map(([key, name]) => (

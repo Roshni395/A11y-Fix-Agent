@@ -1,0 +1,444 @@
+{
+  "/scans": [
+    {
+      "scan_id": 1,
+      "url": "https://example.com",
+      "final_url": "https://example.com/",
+      "created_at": "2026-12-01T10:00:00Z",
+      "issues_before": 8,
+      "issues_after": 3,
+      "fix_count": 8
+    },
+    {
+      "scan_id": 2,
+      "url": "https://example.org",
+      "final_url": "https://example.org/a/very/long/path/to/a/page/that/must/wrap",
+      "created_at": "2026-12-02T10:00:00Z",
+      "issues_before": 2,
+      "issues_after": null,
+      "fix_count": 0
+    }
+  ],
+  "/scan/1": {
+    "scan_id": 1,
+    "url": "https://example.com",
+    "final_url": "https://example.com/",
+    "created_at": "2026-12-01T10:00:00Z",
+    "warnings": [
+      "The page kept growing; scrolling stopped."
+    ],
+    "passes_count": 24,
+    "violations": [
+      {
+        "rule_id": "image-alt",
+        "impact": "critical",
+        "wcag_tags": [],
+        "help": "Images must have alternative text",
+        "help_url": "https://example.com/help",
+        "nodes": [
+          {
+            "selector": "#image-alt-0",
+            "html": "<x>",
+            "failure_summary": ""
+          },
+          {
+            "selector": "#image-alt-1",
+            "html": "<x>",
+            "failure_summary": ""
+          },
+          {
+            "selector": "#image-alt-2",
+            "html": "<x>",
+            "failure_summary": ""
+          }
+        ]
+      },
+      {
+        "rule_id": "color-contrast",
+        "impact": "serious",
+        "wcag_tags": [],
+        "help": "Elements must have enough colour contrast",
+        "help_url": "https://example.com/help",
+        "nodes": [
+          {
+            "selector": "#color-contrast-0",
+            "html": "<x>",
+            "failure_summary": ""
+          },
+          {
+            "selector": "#color-contrast-1",
+            "html": "<x>",
+            "failure_summary": ""
+          },
+          {
+            "selector": "#color-contrast-2",
+            "html": "<x>",
+            "failure_summary": ""
+          },
+          {
+            "selector": "#color-contrast-3",
+            "html": "<x>",
+            "failure_summary": ""
+          }
+        ]
+      },
+      {
+        "rule_id": "landmark-one-main",
+        "impact": "moderate",
+        "wcag_tags": [],
+        "help": "Document should have one main landmark",
+        "help_url": "https://example.com/help",
+        "nodes": [
+          {
+            "selector": "#landmark-one-main-0",
+            "html": "<x>",
+            "failure_summary": ""
+          }
+        ]
+      },
+      {
+        "rule_id": "heading-order",
+        "impact": "minor",
+        "wcag_tags": [],
+        "help": "Heading levels should only increase by one",
+        "help_url": "https://example.com/help",
+        "nodes": [
+          {
+            "selector": "#heading-order-0",
+            "html": "<x>",
+            "failure_summary": ""
+          }
+        ]
+      }
+    ]
+  },
+  "/scan/1/job": {
+    "job_id": "j1",
+    "scan_id": 1,
+    "status": "done",
+    "progress": {
+      "done": 8,
+      "total": 8
+    },
+    "statuses": {
+      "verified": 4,
+      "needs_review": 1,
+      "failed": 1,
+      "third_party": 1,
+      "not_supported": 1,
+      "not_attempted": 0
+    },
+    "summary": {
+      "statuses": {
+        "verified": 4,
+        "needs_review": 1,
+        "failed": 1,
+        "third_party": 1,
+        "not_supported": 1,
+        "not_attempted": 0
+      },
+      "violations_before": {
+        "rules": 4,
+        "elements": 8
+      },
+      "violations_after": {
+        "rules": 2,
+        "elements": 3
+      },
+      "total_tokens": 1200,
+      "elements_total": 8,
+      "elements_done": 8,
+      "stopped_reason": null,
+      "warnings": []
+    },
+    "error": null
+  },
+  "/scan/2/job": {
+    "job_id": "j2",
+    "scan_id": 2,
+    "status": "running",
+    "progress": {
+      "done": 3,
+      "total": 8
+    },
+    "statuses": {
+      "verified": 2,
+      "failed": 1
+    },
+    "summary": null,
+    "error": null
+  },
+  "/jobs/j2": {
+    "job_id": "j2",
+    "scan_id": 2,
+    "status": "running",
+    "progress": {
+      "done": 3,
+      "total": 8
+    },
+    "statuses": {
+      "verified": 2,
+      "failed": 1
+    },
+    "summary": null,
+    "error": null
+  },
+  "/scan/1/fixes": [
+    {
+      "id": 1,
+      "scan_id": 1,
+      "rule_id": "image-alt",
+      "selector": "#photo1",
+      "role": "informative",
+      "original_html": "<img id=\"photo1\" src=\"https://example.com/a-rather-long-file-name-1.png\">",
+      "proposed_attributes": {
+        "alt": "A red flask on a desk"
+      },
+      "confidence": 0.55,
+      "reasoning": "Shows a flask.",
+      "status": "needs_review",
+      "reason": "Confidence below 0.7; not applied.",
+      "screenshot_url": "/fixes/1/screenshot",
+      "resolved_by_other": false,
+      "contrast": null,
+      "review_decision": "pending",
+      "edited_text": null,
+      "reviewed_at": null
+    },
+    {
+      "id": 2,
+      "scan_id": 1,
+      "rule_id": "color-contrast",
+      "selector": "#photo2",
+      "role": null,
+      "original_html": "<img id=\"photo2\" src=\"https://example.com/a-rather-long-file-name-2.png\">",
+      "proposed_attributes": {
+        "style": "color: #767676"
+      },
+      "confidence": null,
+      "reasoning": "Shows a flask.",
+      "status": "verified",
+      "reason": "",
+      "screenshot_url": null,
+      "resolved_by_other": false,
+      "contrast": {
+        "old_color": "#999999",
+        "new_color": "#767676",
+        "background": "#ffffff",
+        "old_ratio": 2.85,
+        "new_ratio": 4.54,
+        "required_ratio": 4.5,
+        "delta_e": 8.12,
+        "important": false
+      },
+      "review_decision": "pending",
+      "edited_text": null,
+      "reviewed_at": null
+    },
+    {
+      "id": 3,
+      "scan_id": 1,
+      "rule_id": "image-alt",
+      "selector": "#photo3",
+      "role": "informative",
+      "original_html": "<img id=\"photo3\" src=\"https://example.com/a-rather-long-file-name-3.png\">",
+      "proposed_attributes": null,
+      "confidence": null,
+      "reasoning": "",
+      "status": "failed",
+      "reason": "Confidence below 0.7; not applied.",
+      "screenshot_url": null,
+      "resolved_by_other": false,
+      "contrast": null,
+      "review_decision": "pending",
+      "edited_text": null,
+      "reviewed_at": null
+    },
+    {
+      "id": 4,
+      "scan_id": 1,
+      "rule_id": "image-alt",
+      "selector": "#photo4",
+      "role": "informative",
+      "original_html": "<img id=\"photo4\" src=\"https://example.com/a-rather-long-file-name-4.png\">",
+      "proposed_attributes": {
+        "alt": "A red flask on a desk"
+      },
+      "confidence": 0.55,
+      "reasoning": "Shows a flask.",
+      "status": "verified",
+      "reason": "Confidence below 0.7; not applied.",
+      "screenshot_url": "/fixes/4/screenshot",
+      "resolved_by_other": false,
+      "contrast": null,
+      "review_decision": "approved",
+      "edited_text": null,
+      "reviewed_at": null
+    }
+  ],
+  "/eval/summary": {
+    "model": "example-model",
+    "labeller": "Asha",
+    "test": {
+      "content": {
+        "total": 10,
+        "variants": [
+          {
+            "id": "A",
+            "name": "image only",
+            "images": 10,
+            "accuracy": 0.5,
+            "unanswered": 0,
+            "tokens_per_image": 100
+          },
+          {
+            "id": "B",
+            "name": "image + context",
+            "images": 10,
+            "accuracy": 0.6,
+            "unanswered": 0,
+            "tokens_per_image": 200
+          },
+          {
+            "id": "C",
+            "name": "full pipeline",
+            "images": 8,
+            "accuracy": 0.7,
+            "unanswered": 1,
+            "tokens_per_image": 300
+          },
+          {
+            "id": "C3",
+            "name": "caption wording",
+            "images": 0,
+            "accuracy": null,
+            "unanswered": null,
+            "tokens_per_image": null
+          }
+        ]
+      },
+      "all": {
+        "total": 10,
+        "variants": [
+          {
+            "id": "A",
+            "name": "image only",
+            "images": 10,
+            "accuracy": 0.5,
+            "unanswered": 0,
+            "tokens_per_image": 100
+          },
+          {
+            "id": "B",
+            "name": "image + context",
+            "images": 10,
+            "accuracy": 0.6,
+            "unanswered": 0,
+            "tokens_per_image": 200
+          },
+          {
+            "id": "C",
+            "name": "full pipeline",
+            "images": 8,
+            "accuracy": 0.7,
+            "unanswered": 1,
+            "tokens_per_image": 300
+          },
+          {
+            "id": "C3",
+            "name": "caption wording",
+            "images": 0,
+            "accuracy": null,
+            "unanswered": null,
+            "tokens_per_image": null
+          }
+        ]
+      }
+    },
+    "ratings": {
+      "rated": 4,
+      "set_size": 60,
+      "variants": [
+        {
+          "id": "A",
+          "name": "image only",
+          "n": 4,
+          "accuracy": 4.5,
+          "usefulness": 4.0,
+          "made_up": 0.25
+        },
+        {
+          "id": "B",
+          "name": "image + context",
+          "n": 4,
+          "accuracy": 4.0,
+          "usefulness": 3.5,
+          "made_up": 0.25
+        },
+        {
+          "id": "C",
+          "name": "full pipeline",
+          "n": 4,
+          "accuracy": 3.5,
+          "usefulness": 3.0,
+          "made_up": 0.25
+        }
+      ]
+    }
+  },
+  "/gold/next": {
+    "candidate": {
+      "id": "a",
+      "page_url": "https://example.com/trip",
+      "alt": "Two kayaks",
+      "alt_kind": "text",
+      "width": 80,
+      "height": 60,
+      "context": {
+        "page_title": "Our trip",
+        "nearest_heading": "Day one",
+        "outer_html": "<img src=\"a.png\">"
+      },
+      "links": {
+        "in_link": true,
+        "link_has_own_text": false,
+        "link_to_self": false,
+        "decided_role": "functional"
+      },
+      "image_url": "/gold/files/a/image",
+      "screenshot_url": "/gold/files/a/screenshot"
+    },
+    "done": 1,
+    "total": 2
+  },
+  "/eval/next": {
+    "item": {
+      "image_id": "a",
+      "page_url": "https://example.com/trip",
+      "context": {
+        "page_title": "Our trip",
+        "nearest_heading": "Day one",
+        "outer_html": "<img src=\"a.png\">"
+      },
+      "image_url": "/gold/files/a/image",
+      "screenshot_url": "/gold/files/a/screenshot",
+      "texts": [
+        {
+          "slot": 0,
+          "text": "Two kayaks"
+        },
+        {
+          "slot": 1,
+          "text": null
+        },
+        {
+          "slot": 2,
+          "text": "A river at dusk"
+        }
+      ]
+    },
+    "done": 0,
+    "total": 2,
+    "waiting": 0
+  }
+}

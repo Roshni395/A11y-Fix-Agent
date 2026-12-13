@@ -14,3 +14,15 @@ export function groupByRule(violations: Violation[]) {
 
 export const totalElements = (violations: Violation[]) =>
   violations.reduce((sum, violation) => sum + violation.nodes.length, 0);
+
+/** Rules already in order, gathered under their severity. */
+export function groupByImpact<T extends { impact: string | null }>(rules: T[]): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const rule of rules) {
+    const impact = rule.impact ?? "unknown";
+    const group = groups.get(impact) ?? [];
+    group.push(rule);
+    groups.set(impact, group);
+  }
+  return [...groups];
+}

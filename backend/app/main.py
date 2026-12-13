@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 from starlette.exceptions import HTTPException
 
 from app.config import Settings, get_settings
@@ -25,6 +25,7 @@ from app.models import (
     Job,
     JobResponse,
     Scan,
+    ScanListItem,
     ScanRequest,
     ScanResponse,
 )
@@ -102,6 +103,37 @@ def create_scan(
     session.commit()
     session.refresh(scan)
     return ScanResponse.from_scan(scan)
+
+
+@app.get("/scans")
+def list_scans(session: Session = Depends(get_session)) -> list[ScanListItem]:
+    """Every scan, newest first, without the stored pages."""
+    scans = session.exec(
+        select(Scan.id, Scan.url, Scan.final_url, Scan.created_at, Scan.violations)
+        .order_by(Scan.created_at.desc(), Scan.id.desc())
+    )
+    fix_counts = dict(session.exec(select(Fix.scan_id, func.count()).group_by(Fix.scan_id)).all())
+    measured: dict[int, dict] = {}
+    for job in session.exec(select(Job).order_by(Job.created_at.desc())):
+        if job.summary:
+            measured.setdefault(job.scan_id, job.summary)
+    items = []
+    for scan_id, url, final_url, created_at, violations in scans:
+        summary = measured.get(scan_id)
+        stored = sum(len(violation["nodes"]) for violation in violations)
+        items.append(
+            ScanListItem(
+                scan_id=scan_id,
+                url=url,
+                final_url=final_url,
+                created_at=created_at,
+                # A job measures both on the page as reopened, so they compare.
+                issues_before=summary["violations_before"]["elements"] if summary else stored,
+                issues_after=summary["violations_after"]["elements"] if summary else None,
+                fix_count=fix_counts.get(scan_id, 0),
+            )
+        )
+    return items
 
 
 @app.get("/scan/{scan_id}")

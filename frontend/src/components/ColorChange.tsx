@@ -3,25 +3,29 @@ import type { Contrast } from "../api";
 function Swatch({ label, color, ratio, background }: { label: string; color: string; ratio: number; background: string }) {
   return (
     <div className="space-y-1 text-sm">
-      <div className="text-slate-600">{label}</div>
+      <div className="font-medium text-slate-600">{label}</div>
+      {/* A sample of the colours found on the scanned page, which may well fail contrast. */}
       <div
         aria-hidden="true"
-        className="rounded border border-slate-300 px-3 py-2 text-lg font-semibold"
+        data-sample
+        className="rounded-lg border border-slate-300 px-3 py-3 text-center text-2xl font-semibold"
         style={{ color, backgroundColor: background }}
       >
         Aa
       </div>
-      <div>
-        <code>{color}</code> · {ratio}:1
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span aria-hidden="true" className="size-4 rounded border border-slate-500" style={{ backgroundColor: color }} />
+        <code>{color}</code>
       </div>
+      <div>{ratio}:1</div>
     </div>
   );
 }
 
 export default function ColorChange({ contrast }: { contrast: Contrast }) {
   return (
-    <div className="space-y-1">
-      <div className="flex gap-4">
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-3">
         <Swatch label="Before" color={contrast.old_color} ratio={contrast.old_ratio} background={contrast.background} />
         <Swatch label="After" color={contrast.new_color} ratio={contrast.new_ratio} background={contrast.background} />
       </div>

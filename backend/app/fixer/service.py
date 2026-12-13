@@ -52,7 +52,7 @@ def fix_scan(
     db: Session,
     provider: LLMProvider,
     settings: Settings,
-    on_progress: Callable[[int], None] = lambda done: None,
+    on_progress: Callable[[int, dict[str, int]], None] = lambda done, statuses: None,
     max_elements: int | None = None,
     cancelled: Callable[[], bool] = lambda: False,
 ) -> FixSummary:
@@ -72,6 +72,7 @@ def fix_scan(
         tools = Tools(page_session, db, provider)
         applied: list[tuple[Fix, ElementHandle]] = []
         done = 0
+        statuses: Counter[str] = Counter()
         remaining = max_elements
         for (rule_id, node), (element, problem) in zip(nodes, targets):
             fix = Fix(
@@ -114,7 +115,8 @@ def fix_scan(
             if worked_on and rule_id in ALLOWED_ATTRIBUTES and remaining:
                 remaining -= 1
             done += worked_on and fix.status != Status.NOT_ATTEMPTED
-            on_progress(done)
+            statuses[str(fix.status)] += 1
+            on_progress(done, dict(statuses))
 
         _number_repeats(applied)
         _recheck(applied)

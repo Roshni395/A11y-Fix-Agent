@@ -12,8 +12,10 @@ import {
 } from "../api";
 import CardBoundary from "../components/CardBoundary";
 import ErrorMessage from "../components/ErrorMessage";
+import PageHeader from "../components/PageHeader";
 
 const NAME_KEY = "gold-labeller";
+const SHORTCUTS_KEY = "gold-shortcuts";
 
 const CONTEXT_NAMES: [string, string][] = [
   ["page_title", "Page title"],
@@ -54,16 +56,16 @@ function LinkFacts({ links }: { links?: Partial<GoldLinks> | null }) {
 /** The card is its own component so that the boundary around it catches errors in its content. */
 function CandidateCard({ candidate }: { candidate: GoldCandidate }) {
   return (
-  <article className="space-y-4 rounded border border-slate-200 bg-white p-4">
+  <article className="card space-y-4">
     <div className="flex flex-wrap items-start gap-6">
       {candidate.screenshot_url && (
         <figure className="space-y-1">
           <img
             src={assetUrl(candidate.screenshot_url)}
             alt="The image as shown on the page"
-            className="max-h-80 max-w-full border border-slate-200"
+            className="max-h-80 max-w-full rounded-lg border border-slate-200"
           />
-          <figcaption className="text-xs text-slate-500">
+          <figcaption className="text-xs text-slate-600">
             On the page ({candidate.width}×{candidate.height}px)
           </figcaption>
         </figure>
@@ -72,13 +74,13 @@ function CandidateCard({ candidate }: { candidate: GoldCandidate }) {
         <img
           src={assetUrl(candidate.image_url)}
           alt="The image file"
-          className="max-h-80 max-w-full border border-slate-200 bg-[repeating-conic-gradient(#e2e8f0_0_25%,#fff_0_50%)] bg-[length:16px_16px]"
+          className="checkerboard max-h-80 max-w-full rounded-lg border border-slate-200"
         />
-        <figcaption className="text-xs text-slate-500">Image file</figcaption>
+        <figcaption className="text-xs text-slate-600">Image file</figcaption>
       </figure>
     </div>
 
-    <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
+    <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr] sm:gap-y-2">
       <dt className="font-medium">Site's alt (reference only)</dt>
       <dd>
         {candidate.alt_kind === "missing" && (
@@ -89,7 +91,7 @@ function CandidateCard({ candidate }: { candidate: GoldCandidate }) {
       </dd>
       <dt className="font-medium">Page</dt>
       <dd className="break-all">
-        <a href={candidate.page_url} target="_blank" rel="noreferrer noopener" className="underline">
+        <a href={candidate.page_url} target="_blank" rel="noreferrer noopener" className="link">
           {candidate.page_url}
         </a>
       </dd>
@@ -105,8 +107,8 @@ function CandidateCard({ candidate }: { candidate: GoldCandidate }) {
       ))}
     </dl>
     <details className="text-sm">
-      <summary className="cursor-pointer">HTML</summary>
-      <pre className="mt-2 overflow-x-auto whitespace-pre-wrap rounded bg-slate-100 p-2 text-xs">
+      <summary className="inline-block py-1">HTML</summary>
+      <pre className="mt-2 whitespace-pre-wrap break-all rounded-lg bg-slate-100 p-3 text-xs">
         {candidate.context.outer_html}
         {candidate.context.parent_interactive && `\n\nInside:\n${candidate.context.parent_interactive}`}
       </pre>
@@ -121,6 +123,8 @@ export default function LabelPage() {
   const [state, setState] = useState<GoldState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Single-key shortcuts must be able to be turned off (WCAG 2.1.4).
+  const [shortcuts, setShortcuts] = useState(() => localStorage.getItem(SHORTCUTS_KEY) !== "off");
 
   const call = useCallback(async (action: () => Promise<GoldState>) => {
     setBusy(true);
@@ -165,7 +169,7 @@ export default function LabelPage() {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!shortcuts || event.ctrlKey || event.metaKey || event.altKey) return;
       if (target.closest("input, textarea, select")) return;
       const key = event.key.toLowerCase();
       const chosen = choices[Number(key) - 1];
@@ -177,81 +181,83 @@ export default function LabelPage() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [give, undo, choices]);
+  }, [give, undo, choices, shortcuts]);
 
   if (!labeller) {
     return (
-      <form onSubmit={start} className="space-y-4">
-        <h1 className="text-2xl font-semibold">Label images</h1>
-        <p className="text-sm text-slate-600">
+      <div className="mx-auto max-w-xl space-y-6">
+        <PageHeader title="Label images">
           Each image is labelled by its role. Two people label the same images separately, so use your own name.
-        </p>
-        <label className="block text-sm font-medium" htmlFor="labeller">
-          Your name
-        </label>
-        <div className="flex gap-2">
-          <input
-            id="labeller"
-            type="text"
-            maxLength={40}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            className="flex-1 rounded border border-slate-300 px-3 py-2"
-          />
-          <button
-            type="submit"
-            disabled={!draft.trim()}
-            className="rounded bg-blue-700 px-4 py-2 text-white disabled:opacity-50"
-          >
-            Start
-          </button>
-        </div>
-      </form>
+        </PageHeader>
+        <form onSubmit={start} className="card space-y-3">
+          <label className="block text-sm font-semibold" htmlFor="labeller">
+            Your name
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <input
+              id="labeller"
+              type="text"
+              autoComplete="name"
+              maxLength={40}
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              className="input min-w-0 flex-1"
+            />
+            <button type="submit" disabled={!draft.trim()} className="btn btn-primary">
+              Start
+            </button>
+          </div>
+        </form>
+      </div>
     );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-baseline justify-between gap-4">
-        <h1 className="text-2xl font-semibold">Label images</h1>
-        <p className="text-sm text-slate-600">
+    <div className="space-y-6">
+      <PageHeader title="Label images">
+        <p>
           {labeller} · {state ? `${state.done} of ${state.total} done` : "Loading…"} ·{" "}
-          <button type="button" className="underline" onClick={() => setLabeller("")}>
+          <button type="button" className="link min-h-6" onClick={() => setLabeller("")}>
             Change name
           </button>
         </p>
-      </div>
+      </PageHeader>
       {error && <ErrorMessage message={error} />}
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Labels">
-        {choices.map((label, index) => (
-          <button
-            key={label}
-            type="button"
-            disabled={!candidate || busy}
-            onClick={() => give(label)}
-            className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm disabled:opacity-50"
-          >
-            <kbd className="mr-1 font-mono text-slate-500">{index + 1}</kbd>
-            {label}
+      <div className="card space-y-3 !p-4">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Labels">
+          {choices.map((label, index) => (
+            <button
+              key={label}
+              type="button"
+              disabled={!candidate || busy}
+              onClick={() => give(label)}
+              className="btn btn-secondary btn-sm"
+            >
+              <kbd className="kbd">{index + 1}</kbd>
+              {label}
+            </button>
+          ))}
+          <button type="button" disabled={!candidate || busy} onClick={() => give("skip")} className="btn btn-secondary btn-sm">
+            <kbd className="kbd">S</kbd>skip
           </button>
-        ))}
-        <button
-          type="button"
-          disabled={!candidate || busy}
-          onClick={() => give("skip")}
-          className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm disabled:opacity-50"
-        >
-          <kbd className="mr-1 font-mono text-slate-500">S</kbd>skip
-        </button>
-        <button
-          type="button"
-          disabled={busy || !state || state.done === 0}
-          onClick={undo}
-          className="rounded border border-slate-300 bg-white px-3 py-1.5 text-sm disabled:opacity-50"
-        >
-          <kbd className="mr-1 font-mono text-slate-500">Z</kbd>undo
-        </button>
+          <button type="button" disabled={busy || !state || state.done === 0} onClick={undo} className="btn btn-secondary btn-sm">
+            <kbd className="kbd">Z</kbd>undo
+          </button>
+        </div>
+        <label className="flex min-h-6 items-center gap-2 text-sm text-slate-600">
+          <input
+            type="checkbox"
+            checked={shortcuts}
+            onChange={(event) => {
+              setShortcuts(event.target.checked);
+              localStorage.setItem(SHORTCUTS_KEY, event.target.checked ? "on" : "off");
+              // Otherwise the keys would be ignored while the box keeps the focus.
+              event.target.blur();
+            }}
+          />
+          Keyboard shortcuts
+        </label>
       </div>
 
       {state && !candidate && <p>All images are labelled. Thank you.</p>}

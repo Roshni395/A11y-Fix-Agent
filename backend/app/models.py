@@ -117,6 +117,8 @@ class Job(SQLModel, table=True):
     status: str = JobStatus.QUEUED
     done: int = 0
     total: int
+    # How many elements have each status so far in this run.
+    statuses: dict | None = Field(default=None, sa_column=Column(JSON))
     summary: dict | None = Field(default=None, sa_column=Column(JSON))
     error: dict | None = Field(default=None, sa_column=Column(JSON))
 
@@ -154,6 +156,7 @@ class JobResponse(BaseModel):
     scan_id: int
     status: JobStatus
     progress: Progress
+    statuses: dict[str, int]
     summary: FixSummary | None
     error: dict[str, str] | None
 
@@ -164,6 +167,7 @@ class JobResponse(BaseModel):
             scan_id=job.scan_id,
             status=job.status,
             progress=Progress(done=job.done, total=job.total),
+            statuses=job.statuses or {},
             summary=job.summary,
             error=job.error,
         )
@@ -187,6 +191,22 @@ class EditRequest(BaseModel):
 
 class ScanRequest(BaseModel):
     url: str
+
+
+class ScanListItem(BaseModel):
+    scan_id: int
+    url: str
+    final_url: str
+    created_at: datetime
+    # Failing elements. After is None until a fix job has measured it.
+    issues_before: int
+    issues_after: int | None
+    fix_count: int
+
+    @field_validator("created_at")
+    @classmethod
+    def as_utc(cls, value: datetime) -> datetime:
+        return value.replace(tzinfo=timezone.utc)
 
 
 class ScanResponse(BaseModel):

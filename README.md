@@ -195,8 +195,25 @@ npm run dev
 ```
 
 Open http://localhost:5173. Scan a URL, start a fix job, then review each fix. Set
-`VITE_API_URL` if the backend is not on `http://127.0.0.1:8000`. Frontend tests:
-`npm test` in `frontend/`.
+`VITE_API_URL` if the backend is not on `http://127.0.0.1:8000`.
+
+| Page | What it shows |
+|------|---------------|
+| Scan `/` | URL input and recent scans; then the results and the fix job's progress |
+| History `/history` | Every scan, with failing elements before and after |
+| Review `/review` | Scans that have fixes; approve, edit or reject each one |
+| Evaluation `/evaluation` | Test-split role accuracy, unanswered images, tokens and blind ratings, read from `data/eval` |
+| Label `/label`, Rate `/rate` | The gold dataset and blind rating (below) |
+
+The pages read `GET /scans` and `GET /eval/summary`, and a job's live `statuses` counts.
+
+**Accessibility.** The dashboard aims at WCAG 2.2 AA. `npm test` in `frontend/` runs axe on
+every page in jsdom, which cannot judge contrast or target size.
+`backend/tests/test_dashboard_a11y.py` (part of `pytest`) builds the app and checks those,
+and reflow at 320px, in a real browser; it is skipped without npm and `node_modules`.
+Automated checks do not cover everything, such as how a screen reader reads each page.
+
+Type check: `npx tsc -b` in `frontend/`.
 
 ## Gold dataset
 

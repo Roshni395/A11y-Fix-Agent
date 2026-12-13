@@ -1,4 +1,6 @@
-"""Routes for the blind rating page. Nothing sent here names a variant."""
+"""Routes for the blind rating page, and the report's figures.
+
+Nothing sent to the rating page names a variant; /summary holds aggregates only."""
 
 import json
 from typing import Annotated
@@ -11,6 +13,7 @@ from app.config import Settings, get_settings
 from app.evaluation import eval_dir, model_id, run_dir
 from app.evaluation.inputs import TEXT_FIELDS, load_images
 from app.evaluation.rate import RatingError, RatingStore, read_rating_set
+from app.evaluation.summary import build_summary
 from app.gold.collect import gold_dir
 
 router = APIRouter(prefix="/eval")
@@ -65,6 +68,11 @@ def _state(store: RatingStore, rater: str, settings: Settings) -> dict:
 def _labeller(settings: Settings) -> str:
     path = eval_dir(settings) / "rating_set.json"
     return json.loads(path.read_text(encoding="utf-8"))["labeller"]
+
+
+@router.get("/summary")
+def summary(settings: Settings = Depends(get_settings)) -> dict:
+    return build_summary(settings)
 
 
 @router.get("/next")

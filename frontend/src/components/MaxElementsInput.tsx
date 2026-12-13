@@ -4,7 +4,7 @@ export default function MaxElementsInput({ value, onChange }: { value: string; o
   const id = useId();
   return (
     <div className="flex items-center gap-2">
-      <label htmlFor={id} className="text-sm">
+      <label htmlFor={id} className="text-sm font-medium">
         Max elements
       </label>
       <input
@@ -14,7 +14,7 @@ export default function MaxElementsInput({ value, onChange }: { value: string; o
         value={value}
         placeholder="all"
         onChange={(event) => onChange(event.target.value)}
-        className="w-20 rounded border border-slate-300 px-2 py-2"
+        className="input w-24"
       />
     </div>
   );

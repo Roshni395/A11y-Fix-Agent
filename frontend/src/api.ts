@@ -75,6 +75,8 @@ export type Job = {
   scan_id: number;
   status: "queued" | "running" | "done" | "failed" | "cancelled";
   progress: { done: number; total: number };
+  // How many elements have each status so far; missing from an older server.
+  statuses?: Partial<Record<Status, number>>;
   summary: FixSummary | null;
   error: { code: string; message: string } | null;
 };
@@ -115,6 +117,42 @@ export function post<T>(path: string, body?: unknown): Promise<T> {
 export const assetUrl = (path: string) => `${BASE}${path}`;
 export const startScan = (url: string) => post<Scan>("/scan", { url });
 export const getScan = (id: number) => request<Scan>(`/scan/${id}`);
+export type ScanListItem = {
+  scan_id: number;
+  url: string;
+  final_url: string;
+  created_at: string;
+  issues_before: number;
+  issues_after: number | null;
+  fix_count: number;
+};
+export const getScans = () => request<ScanListItem[]>("/scans");
+
+export type EvalVariant = {
+  id: string;
+  name: string;
+  images: number;
+  accuracy: number | null;
+  unanswered: number | null;
+  tokens_per_image: number | null;
+};
+export type EvalSide = { total: number; variants: EvalVariant[] };
+export type EvalRating = {
+  id: string;
+  name: string;
+  n: number;
+  accuracy: number;
+  usefulness: number;
+  made_up: number;
+};
+export type EvalSummary = {
+  model: string;
+  labeller: string;
+  test: { content: EvalSide; all: EvalSide } | null;
+  ratings: { rated: number; set_size: number; variants: EvalRating[] } | null;
+};
+export const getEvalSummary = () => request<EvalSummary>("/eval/summary");
+
 export const startFix = (scanId: number, maxElements: number | null = null) =>
   post<Job>(`/scan/${scanId}/fix`, maxElements === null ? undefined : { max_elements: maxElements });
 export const cancelJob = (jobId: string) => post<Job>(`/jobs/${jobId}/cancel`);

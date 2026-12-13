@@ -120,7 +120,7 @@ class JobRunner:
                     db,
                     provider,
                     settings,
-                    on_progress=lambda done: update(done=done),
+                    on_progress=lambda done, statuses: update(done=done, statuses=statuses),
                     max_elements=max_elements,
                     cancelled=cancelled.is_set,
                 )
@@ -141,6 +141,8 @@ class JobRunner:
                 update(
                     status=status,
                     total=summary.elements_total,
+                    # The final check can turn a verified fix into a failed one.
+                    statuses=summary.statuses,
                     summary=summary.model_dump(mode="json"),
                 )
 
